@@ -61,11 +61,15 @@ import { rateText } from '../core/pay-text';
           }
         }
       } @else if (!paying()) {
-        <p class="sentence center">{{ 'pay.week' | t: { from: date(week().start), to: date(week().end) } }}</p>
-        <div class="yes-no">
-          <button type="button" class="btn" (click)="shift(-7)">‹ {{ 'pay.prev' | t }}</button>
-          <button type="button" class="btn" [disabled]="isThisWeek()" (click)="shift(7)">{{ 'pay.next' | t }} ›</button>
+        <!-- The week and its arrows on one row; the total to pay right under it. -->
+        <div class="week-nav">
+          <button type="button" class="btn small" [attr.aria-label]="'pay.prev' | t" (click)="shift(-7)">‹</button>
+          <p class="sentence center">{{ 'pay.week' | t: { from: date(week().start), to: date(week().end) } }}</p>
+          <button type="button" class="btn small" [attr.aria-label]="'pay.next' | t" [disabled]="isThisWeek()" (click)="shift(7)">›</button>
         </div>
+        @if (totalDue()) {
+          <p class="sentence">{{ 'pay.total' | t: { amount: pesos(totalDue()) } }}</p>
+        }
         @for (r of rows(); track r.worker.id) {
           <section class="card">
             <p class="sentence">{{ r.worker.name }} · {{ (r.worker.kind === 'hauler' ? 'workers.hauler' : 'workers.loader') | t }}@if (r.worker.removedAt) { <span class="badge">{{ 'people.removed_badge' | t }}</span>}</p>
@@ -101,9 +105,6 @@ import { rateText } from '../core/pay-text';
           </section>
         } @empty {
           <p>{{ 'pay.none' | t }}</p>
-        }
-        @if (totalDue()) {
-          <p class="sentence">{{ 'pay.total' | t: { amount: pesos(totalDue()) } }}</p>
         }
       } @else {
         <app-readback [sentence]="paySentence()" [lines]="payLines()" [warnings]="payWarnings()" [error]="error()" [busy]="busy()" (yes)="savePay()" (no)="paying.set(null)" />

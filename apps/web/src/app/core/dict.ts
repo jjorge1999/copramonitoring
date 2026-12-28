@@ -74,7 +74,6 @@ export const DICT = {
   'home.latest_none': ['No buying tickets yet.', 'Wala pang tiket ng bili.', 'Wala pay tiket sa palit.'],
   'home.see_all': ['See all buying', 'Tingnan lahat ng bili', 'Tan-awa tanan nga palit'],
   'deliver.earn_hint': ['This is how the business earns. The buyer’s payment is money in; the app takes off what this copra cost, the trucking and the loaders, and shows the profit on this truck.', 'Dito kumikita ang negosyo. Ang bayad ng buyer ay perang pumapasok; ibabawas ng app ang puhunan sa kopra, ang trak at ang kargador, at ipapakita ang kita sa trak na ito.', 'Diri ganansya ang negosyo. Ang bayad sa buyer kay kwarta nga misulod; ibawas sa app ang puhunan sa kopra, ang trak ug ang kargador, ug ipakita ang ganansya niining trak.'],
-  'deliver.menu_hint': ['Buying copra is not a loss: it waits in the bodega until a buyer pays for the truck. That payment is your income.', 'Hindi lugi ang pagbili ng kopra: nasa bodega ito hanggang bayaran ng buyer ang trak. Ang bayad na iyon ang kita mo.', 'Dili pildi ang pagpalit og kopra: naa ra sa bodega hangtod bayran sa buyer ang trak. Kana nga bayad ang imong kita.'],
   'home.month': ['This month', 'Ngayong buwan', 'Karong bulana'],
   'home.m_in': ['Money in: buyers paid', 'Pumasok: bayad ng mga buyer', 'Misulod: bayad sa mga buyer'],
   'home.m_cost': ['Money out: what that copra cost', 'Lumabas: puhunan sa kopra na naibenta', 'Migawas: puhunan sa kopra nga nabaligya'],
