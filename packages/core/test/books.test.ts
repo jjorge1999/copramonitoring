@@ -108,6 +108,22 @@ describe('advances', () => {
     expect(failing(b)).toEqual([]);
   });
 
+  it('lets the owner delete a cash payback on its own, which puts the amount back on the advance and takes the cash back off', () => {
+    const { b, pedro } = setup();
+    const adv = b.run(OWNER, 'advance_create', { partyType: 'farmer', partyId: pedro, amountCents: 1_000_00, dueDate: '2027-01-31', repayment: 'cash' }, t(3));
+    b.run(OWNER, 'advance_sign', { advanceId: adv, termsText: 'Borrows ₱1,000.00', borrowerSignature: SIG, ownerSignature: SIG }, t(3));
+    const held = holderBalance(b.state.money_entry, OWNER.userId);
+    const pay = b.run(OWNER, 'advance_repay_cash', { advanceId: adv, amountCents: 400_00 }, t(4));
+    expect(holderBalance(b.state.money_entry, OWNER.userId)).toBe(held + 400_00);
+    b.run(OWNER, 'void', { target: 'money_entry', targetId: pay, reason: 'Deleted by the owner' }, t(5));
+    expect(advanceBalances(b.state, t(5))[0]!.balanceCents).toBe(1_000_00);
+    expect(holderBalance(b.state.money_entry, OWNER.userId)).toBe(held);
+    // The money that went out for the advance itself still goes only with the advance.
+    const out = b.state.money_entry.find((e) => e.linkType === 'advance' && e.category !== 'advance_repaid')!;
+    expect(b.tryRun(OWNER, 'void', { target: 'money_entry', targetId: out.id, reason: 'x' }, t(5))).toMatchObject({ ok: false, error: 'wrong_state' });
+    expect(failing(b)).toEqual([]);
+  });
+
   it('flags an advance past its due date', () => {
     const { b, pedro } = setup();
     const adv = b.run(OWNER, 'advance_create', { partyType: 'farmer', partyId: pedro, amountCents: 1_000_00, dueDate: '2026-12-10', repayment: 'cash' }, t(3));
