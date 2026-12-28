@@ -1514,3 +1514,14 @@ table.sum tr.strong {
   color: var(--muted);
   font-weight: 600;
 }
+
+/* Tablet: the loader's usual next step is the big button; the rest sit smaller under it. */
+.tablet .tap-btn.other {
+  min-height: var(--tap-lg);
+  font-size: 1.25rem;
+}
+.tablet .today-times {
+  color: var(--muted);
+  font-size: 1.1rem;
+  margin: 0 0 var(--s3);
+}

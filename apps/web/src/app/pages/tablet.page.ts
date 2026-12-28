@@ -54,6 +54,8 @@ const MAX_TRIES = 5;
 const LOCKOUT_MS = 5 * 60_000;
 /** Back to the list of names after this long without a tap, so the next person starts fresh. */
 const IDLE_MS = 60_000;
+/** On a loader's own screen, back to the names sooner so the next loader isn't kept waiting. */
+const ACTIONS_IDLE_MS = 20_000;
 const SAVED_MS = 4_000;
 const RECORD_MS = 20_000;
 
@@ -69,8 +71,10 @@ function initials(name: string): string {
 }
 
 /**
- * The shared tablet at the site. Loaders tap their name, type their own PIN,
- * then tap Time in, Lunch, Short break, Back to work, Loading done or Time out.
+ * The shared tablet at the site. Loaders tap their name, then Time in, Lunch,
+ * Short break, Back to work, Loading done or Time out. Their own PIN is asked
+ * at Time in and Time out (and for My record and Loading done); Lunch, Short
+ * break and Back to work are one tap on the name (Jomz: "PIN in and out only").
  * Lunch and breaks are plain entries: no timer, no limits. My record shows
  * their week in big text and closes by itself. The manager (or an owner) uses
  * their own tablet PIN to add a loader or reset a loader's PIN. Everything is
@@ -143,17 +147,29 @@ function initials(name: string): string {
         @case ('actions') {
           <h1 class="center">{{ loader()?.name }}</h1>
           <p class="sentence center">{{ statusLine() }}</p>
+          @if (todayTimes()) {
+            <p class="today-times center">{{ todayTimes() }}</p>
+          }
           @if (rateProblem(); as p) {
             <p class="warn">{{ p | t }}</p>
           } @else {
-            @for (tap of taps(); track tap) {
-              <button type="button" class="tap-btn" [class]="'tap-btn ' + tap" [disabled]="busy()" (click)="logTap(tap)">{{ tapLabel(tap) | t }}</button>
+            <!-- The usual next step is the big one; Time in and Time out ask for the PIN. -->
+            @for (tap of orderedTaps(); track tap) {
+              <button
+                type="button"
+                class="tap-btn"
+                [class]="'tap-btn ' + tap + (tap === mainTap() ? ' main' : ' other')"
+                [disabled]="busy()"
+                (click)="logTap(tap)"
+              >
+                {{ tapLabel(tap) | t }}
+              </button>
             }
           }
           @if (status() !== 'off') {
-            <button type="button" class="btn big" (click)="go('jobs')">{{ 'tab.loading_done' | t }}</button>
+            <button type="button" class="btn big" (click)="withPin('jobs')">{{ 'tab.loading_done' | t }}</button>
           }
-          <button type="button" class="btn big" (click)="openRecord()">{{ 'tab.my_record' | t }}</button>
+          <button type="button" class="btn big" (click)="withPin('record')">{{ 'tab.my_record' | t }}</button>
           <button type="button" class="btn big" (click)="home()">{{ 'tab.finished' | t }}</button>
           @if (error()) {
             <p class="error">{{ error() }}</p>
@@ -398,6 +414,31 @@ export class TabletPage {
   readonly status = computed(() => (this.loader() ? loaderStatus(this.books.state(), this.loader()!.id, this.now()) : 'off'));
   readonly taps = computed(() => NEXT_TAPS[this.status()]);
   readonly statusLine = computed(() => (this.loader() ? this.statusText(this.loader()!.id, this.status()) : ''));
+  /** "Time in 7:02 AM · Lunch 12:00 PM · Back to work 12:45 PM": what is already saved today. */
+  readonly todayTimes = computed(() => {
+    const w = this.loader();
+    if (!w) return '';
+    const logs = logsOn(this.books.state(), w.id, manilaDate(this.now()));
+    if (!logs.length) return '';
+    return logs.map((l) => `${this.i18n.t(TAP_LABEL[l.type])} ${time(l.at)}`).join(' · ');
+  });
+  /** The usual next step: Lunch until lunch is logged, then Time out; Back to work after a break. */
+  readonly mainTap = computed<TimeType | null>(() => {
+    const taps = this.taps();
+    const w = this.loader();
+    if (this.status() !== 'working' || !w) return taps[0] ?? null;
+    const hadLunch = logsOn(this.books.state(), w.id, manilaDate(this.now())).some((l) => l.type === 'lunch');
+    return hadLunch ? 'out' : 'lunch';
+  });
+  readonly orderedTaps = computed(() => {
+    const main = this.mainTap();
+    return main ? [main, ...this.taps().filter((t) => t !== main)] : this.taps();
+  });
+  /** The loader typed their PIN during this visit. */
+  private readonly pinOk = signal(false);
+  /** What to do once the PIN is in: a tap (Time in or Time out) or a screen. */
+  private pendingTap: TimeType | null = null;
+  private pendingScreen: 'jobs' | 'record' | null = null;
   readonly record = computed(() => (this.loader() ? myRecord(this.books.state(), this.loader()!.id, this.now()) : null));
   readonly openRateRow = computed<WorkerRate | null>(() => (this.loader() ? openRate(this.books.state(), this.loader()!.id) : null));
 
@@ -464,7 +505,7 @@ export class TabletPage {
   /** Any tap keeps the screen open; a minute without one goes back to the names. */
   touch() {
     if (this.idleTimer) clearTimeout(this.idleTimer);
-    if (this.mode() !== 'home') this.idleTimer = setTimeout(() => this.home(), IDLE_MS);
+    if (this.mode() !== 'home') this.idleTimer = setTimeout(() => this.home(), this.mode() === 'actions' ? ACTIONS_IDLE_MS : IDLE_MS);
   }
 
   go(mode: Mode) {
@@ -485,6 +526,9 @@ export class TabletPage {
     this.newRate.set(null);
     this.firstPin.set('');
     this.adding.set(false);
+    this.pinOk.set(false);
+    this.pendingTap = null;
+    this.pendingScreen = null;
     this.now.set(new Date().toISOString());
     this.mode.set('home');
     this.updates.idleNow();
@@ -536,13 +580,31 @@ export class TabletPage {
   pickLoader(w: Worker) {
     this.loader.set(w);
     if (!this.books.state().pin.some((p) => p.id === w.id)) return this.show(this.i18n.t('tab.not_set_up', { name: w.name }));
+    // The PIN is asked at Time in and Time out (and for My record or Loading done).
+    // A loader already on the site goes straight to Lunch, Short break or Back to work.
+    const status = loaderStatus(this.books.state(), w.id, new Date().toISOString());
+    if (status !== 'off' && this.openRateRow()?.status !== 'offered') return this.go('actions');
+    this.go('pin');
+  }
+
+  /** Open a screen that needs the loader's PIN, asking for it first if not typed yet. */
+  withPin(screen: 'jobs' | 'record') {
+    if (this.pinOk()) return screen === 'record' ? this.openRecord() : this.go('jobs');
+    this.pendingScreen = screen;
     this.go('pin');
   }
 
   async checkLoaderPin(pin: string) {
     const w = this.loader();
     if (!w || !(await this.verify(w.id, pin))) return;
-    this.go(this.openRateRow()?.status === 'offered' ? 'rate' : 'actions');
+    this.pinOk.set(true);
+    if (this.openRateRow()?.status === 'offered') return this.go('rate');
+    const tap = this.pendingTap;
+    const screen = this.pendingScreen;
+    this.pendingTap = this.pendingScreen = null;
+    if (tap) return this.logTap(tap);
+    if (screen) return screen === 'record' ? this.openRecord() : this.go('jobs');
+    this.go('actions');
   }
 
   async acceptRate() {
@@ -560,6 +622,11 @@ export class TabletPage {
   async logTap(type: TimeType) {
     const w = this.loader();
     if (!w) return;
+    // Time in and Time out decide the pay, so they need the loader's own PIN.
+    if ((type === 'in' || type === 'out') && !this.pinOk()) {
+      this.pendingTap = type;
+      return this.go('pin');
+    }
     this.busy.set(true);
     const res = await this.books.submit('time_log', { workerId: w.id, type });
     this.busy.set(false);
