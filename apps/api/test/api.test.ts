@@ -110,6 +110,84 @@ describe('setting up phones', () => {
   });
 });
 
+describe('editing and removing people', () => {
+  it('renames a person and moves them between owner and manager', async () => {
+    const nanay = await person('Nanay', 'owner');
+    await person('Tatay', 'owner');
+    const mgr = await person('Manager', 'manager');
+    const r = await call('POST', `/api/admin/users/${mgr.id}`, { admin: true, body: { name: '  Kuya Ben  ', role: 'owner' } });
+    expect(r).toMatchObject({ status: 200, data: { name: 'Kuya Ben', role: 'owner' } });
+    const back = await call('POST', `/api/admin/users/${nanay.id}`, { admin: true, body: { role: 'manager' } });
+    expect(back.data).toMatchObject({ name: 'Nanay', role: 'manager' });
+    // The change applies to the phone at once.
+    expect((await call('GET', '/api/state', { token: mgr.token })).data.me).toMatchObject({ name: 'Kuya Ben', role: 'owner' });
+    const list = await call('GET', '/api/admin/users', { admin: true });
+    expect(list.data.users.find((u: any) => u.id === mgr.id)).toMatchObject({ name: 'Kuya Ben', role: 'owner' });
+  });
+
+  it('needs the admin key, a name and a known role, and keeps the site tablet a tablet', async () => {
+    const nanay = await person('Nanay', 'owner');
+    const site = await person('Site tablet', 'site');
+    expect((await call('POST', `/api/admin/users/${nanay.id}`, { body: { name: 'X' } })).status).toBe(401);
+    expect((await call('POST', `/api/admin/users/${nanay.id}`, { admin: true, body: { name: '   ' } })).status).toBe(400);
+    expect((await call('POST', `/api/admin/users/${nanay.id}`, { admin: true, body: { role: 'boss' } })).status).toBe(400);
+    expect((await call('POST', `/api/admin/users/${site.id}`, { admin: true, body: { role: 'owner' } })).status).toBe(400);
+    expect((await call('POST', `/api/admin/users/${site.id}`, { admin: true, body: { name: 'Bodega tablet' } })).data.name).toBe('Bodega tablet');
+    expect((await call('POST', '/api/admin/users/nobody', { admin: true, body: { name: 'X' } })).status).toBe(404);
+  });
+
+  it('never leaves the business without an owner', async () => {
+    const nanay = await person('Nanay', 'owner');
+    expect(await call('POST', `/api/admin/users/${nanay.id}`, { admin: true, body: { role: 'manager' } })).toMatchObject({ status: 409, data: { error: 'last_owner' } });
+    expect(await call('POST', `/api/admin/users/${nanay.id}/remove`, { admin: true })).toMatchObject({ status: 409, data: { error: 'last_owner' } });
+  });
+
+  it('deletes outright a person with no records, with their phone and setup codes', async () => {
+    await person('Nanay', 'owner');
+    const extra = await person('Pinsan', 'manager');
+    await call('POST', '/api/admin/enroll-codes', { admin: true, body: { userId: extra.id } });
+    expect((await call('GET', `/api/admin/users/${extra.id}/records`, { admin: true })).data.records).toBe(0);
+    const r = await call('POST', `/api/admin/users/${extra.id}/remove`, { admin: true });
+    expect(r.data).toEqual({ removed: 'deleted', records: 0 });
+    const list = await call('GET', '/api/admin/users', { admin: true });
+    expect(list.data.users.map((u: any) => u.name)).toEqual(['Nanay']);
+    expect(list.data.devices.every((d: any) => d.user_id !== extra.id)).toBe(true);
+    expect((await call('GET', '/api/state', { token: extra.token })).status).toBe(401);
+  });
+
+  it('keeps a person with records for the books, shuts out their phone and their codes, and can bring them back', async () => {
+    const nanay = await person('Nanay', 'owner');
+    const mgr = await person('Manager', 'manager');
+    await call('POST', '/api/commands', {
+      token: nanay.token,
+      body: { commands: [cmd('cash_in', { category: 'capital_in', amountCents: 10_000_00 }), cmd('cash_out', { category: 'give_cash', amountCents: 2_000_00, toHolder: mgr.id })] },
+    });
+    const code = await call('POST', '/api/admin/enroll-codes', { admin: true, body: { userId: mgr.id } });
+    const before = await call('GET', '/api/state', { token: nanay.token });
+    const records = (await call('GET', `/api/admin/users/${mgr.id}/records`, { admin: true })).data.records;
+    expect(records).toBeGreaterThan(0);
+
+    const r = await call('POST', `/api/admin/users/${mgr.id}/remove`, { admin: true });
+    expect(r.data).toEqual({ removed: 'kept_for_records', records });
+    expect((await call('GET', '/api/state', { token: mgr.token })).status).toBe(401);
+    expect((await call('POST', '/api/enroll', { body: { code: code.data.code } })).status).toBe(400);
+    expect((await call('POST', '/api/admin/enroll-codes', { admin: true, body: { userId: mgr.id } })).status).toBe(404);
+
+    // The books still name them and add up the same.
+    const after = await call('GET', '/api/state', { token: nanay.token });
+    const gone = after.data.state.app_user.find((u: any) => u.id === mgr.id);
+    expect(gone).toMatchObject({ name: 'Manager' });
+    expect(gone.disabledAt).toBeTruthy();
+    expect(after.data.state.money_entry).toEqual(before.data.state.money_entry);
+    const list = await call('GET', '/api/admin/users', { admin: true });
+    expect(list.data.devices.find((d: any) => d.user_id === mgr.id).revoked_at).toBeTruthy();
+
+    await call('POST', `/api/admin/users/${mgr.id}/restore`, { admin: true });
+    const again = await call('POST', '/api/admin/enroll-codes', { admin: true, body: { userId: mgr.id } });
+    expect((await call('POST', '/api/enroll', { body: { code: again.data.code } })).status).toBe(200);
+  });
+});
+
 describe('entries from the app', () => {
   it('saves a day of buying, an advance and a delivery, and the books add up', async () => {
     const nanay = await person('Nanay', 'owner');

@@ -12,31 +12,45 @@ import { TopBar } from '../ui/ui';
     <app-top [title]="'home.more' | t" />
     <main class="page">
       @if (session.isOwner()) {
-        <a class="btn big" routerLink="/summary">{{ 'sum.title' | t }}</a>
-        <a class="btn big" routerLink="/approvals">{{ 'appr.title' | t }} @if (pending()) { ({{ pending() }}) }</a>
+        <div class="stack">
+          <a class="btn big" routerLink="/summary">{{ 'sum.title' | t }}</a>
+          <a class="btn big" routerLink="/approvals">{{ 'appr.title' | t }} @if (pending()) { ({{ pending() }}) }</a>
+        </div>
       }
-      <a class="btn big" routerLink="/price">{{ 'more.price' | t }}</a>
-      <a class="btn big" routerLink="/count">{{ 'more.count' | t }}</a>
-      <a class="btn big" routerLink="/bodega">{{ 'more.bodega' | t }}</a>
-      <a class="btn big" routerLink="/farmers">{{ 'more.farmers' | t }}</a>
-      <a class="btn big" routerLink="/loaders">{{ 'more.loaders' | t }}</a>
-      <a class="btn big" routerLink="/pay">{{ 'more.pay' | t }}</a>
-      <a class="btn big" routerLink="/workers">{{ 'more.workers' | t }}</a>
-      @if (session.isOwner()) {
-        <a class="btn big" routerLink="/capital">{{ 'more.capital' | t }}</a>
-      }
-      <a class="btn big" routerLink="/list/prices">{{ 'list.prices' | t }}</a>
-      <a class="btn big" routerLink="/list/purchases">{{ 'list.purchases' | t }}</a>
-      <a class="btn big" routerLink="/list/deliveries">{{ 'list.deliveries' | t }}</a>
-      <a class="btn big" routerLink="/list/cash">{{ 'list.cash' | t }}</a>
-      <a class="btn big" routerLink="/list/advances">{{ 'list.advances' | t }}</a>
-      @if (session.isOwner()) {
-        <a class="btn big" routerLink="/list/health">{{ 'list.health' | t }}</a>
-        <a class="btn big" routerLink="/pca">{{ 'pca.title' | t }}</a>
-      }
-      <a class="btn big" routerLink="/checks">{{ 'checks.title' | t }}</a>
-      <a class="btn big" routerLink="/settings">{{ 'more.settings' | t }}</a>
-      <button type="button" class="btn big" (click)="lock()">{{ 'more.lock' | t }}</button>
+      <h2>{{ 'more.g_copra' | t }}</h2>
+      <div class="stack">
+        <a class="btn big" routerLink="/price">{{ 'more.price' | t }}</a>
+        <a class="btn big" routerLink="/count">{{ 'more.count' | t }}</a>
+        <a class="btn big" routerLink="/bodega">{{ 'more.bodega' | t }}</a>
+        <a class="btn big" routerLink="/farmers">{{ 'more.farmers' | t }}</a>
+      </div>
+      <h2>{{ 'more.g_people' | t }}</h2>
+      <div class="stack">
+        <a class="btn big" routerLink="/loaders">{{ 'more.loaders' | t }}</a>
+        <a class="btn big" routerLink="/pay">{{ 'more.pay' | t }}</a>
+        <a class="btn big" routerLink="/workers">{{ 'more.workers' | t }}</a>
+      </div>
+      <h2>{{ 'more.g_records' | t }}</h2>
+      <div class="stack">
+        @if (session.isOwner()) {
+          <a class="btn big" routerLink="/capital">{{ 'more.capital' | t }}</a>
+        }
+        <a class="btn big" routerLink="/list/prices">{{ 'list.prices' | t }}</a>
+        <a class="btn big" routerLink="/list/purchases">{{ 'list.purchases' | t }}</a>
+        <a class="btn big" routerLink="/list/deliveries">{{ 'list.deliveries' | t }}</a>
+        <a class="btn big" routerLink="/list/cash">{{ 'list.cash' | t }}</a>
+        <a class="btn big" routerLink="/list/advances">{{ 'list.advances' | t }}</a>
+        @if (session.isOwner()) {
+          <a class="btn big" routerLink="/list/health">{{ 'list.health' | t }}</a>
+          <a class="btn big" routerLink="/pca">{{ 'pca.title' | t }}</a>
+        }
+      </div>
+      <h2>{{ 'more.g_app' | t }}</h2>
+      <div class="stack">
+        <a class="btn big" routerLink="/checks">{{ 'checks.title' | t }}</a>
+        <a class="btn big" routerLink="/settings">{{ 'more.settings' | t }}</a>
+        <button type="button" class="btn big" (click)="lock()">{{ 'more.lock' | t }}</button>
+      </div>
     </main>
   `,
 })

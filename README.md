@@ -49,6 +49,12 @@ Not yet (per the plan): lots per bodega (waiting on how many bodegas there are),
 - **Print on the Bluetooth printer** (purchase ticket): for 58 mm ESC/POS thermal printers, Chrome on Android only, shown only where the phone can do it. Not yet tried on a real printer.
 - Text alerts sent by the app, a Bluetooth scale, more than one bodega and receipt photos are not built: see [docs/later.md](docs/later.md) for what each needs.
 
+## Look and feel, and managing people
+
+- **Design system** (`apps/web/src/styles.scss`): a calm warm-white background, white cards, one green for the main action, a spacing scale, a large type scale on a 20px base, and every tap target at least 48px. Text colours pass WCAG AA. Screens that open another screen read as list rows with an arrow; **More** is grouped (Copra, Workers and pay, Records and reports, Checks and settings).
+- **Edit a person** (`/setup`, admin key): change the name, or move someone between owner and manager. The site tablet keeps its role. The app never lets the last owner be moved or removed.
+- **Remove a person** (`/setup`): a read-back first shows their role, working phones and how many past entries name them. Someone with entries is kept for the books (their name stays on past records, so totals and the audit log stay right) but taken off every list; they cannot sign in, their phones stop working and their unused setup codes stop working. Someone with no entries at all is deleted for good, with their phones and setup codes. **Bring back** under *Removed people* undoes a removal (they need a new setup code). Loaders and haulers are workers, not users; their rates still change only through the worker's own acceptance.
+
 ## Layout
 
 ```
