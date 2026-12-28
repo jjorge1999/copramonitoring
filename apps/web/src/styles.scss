@@ -176,6 +176,30 @@ a {
   gap: var(--s4);
 }
 
+/* Lists, dashboards and the tablet get more room on an iPad and a computer.
+   Form screens keep a readable column, so one question still reads as one. */
+@media (min-width: 760px) {
+  body:has(.page.wide) {
+    --page-max: 760px;
+  }
+}
+@media (min-width: 1100px) {
+  body:has(.page.wide) {
+    --page-max: 1040px;
+  }
+  /* A plain form column is a little wider on a computer, so the sides don't look empty. */
+  :root {
+    --page-max: 640px;
+  }
+}
+
+/* No lone card leaving a hole: in any two-a-row grid, an odd last card fills the row. */
+.actions > :last-child:nth-child(odd),
+.yes-no > :last-child:nth-child(odd),
+.sigs > :last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
 .loading {
   text-align: center;
   font-size: var(--t-xl);
@@ -730,6 +754,12 @@ td[class*='tone-'] {
   grid-template-columns: 1fr 1fr;
   gap: var(--s3);
 }
+/* Four actions sit in one row on an iPad or a computer. */
+@media (min-width: 760px) {
+  .page.wide .actions:has(> :nth-child(4):last-child) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
 .action {
   position: relative;
   min-height: 6.4rem;
@@ -811,6 +841,17 @@ td[class*='tone-'] {
 }
 .rows li:last-child {
   border-bottom: 0;
+}
+/* On a computer a long list reads in two columns instead of one thin stretched one. */
+@media (min-width: 1100px) {
+  .page.wide .rows {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--s6);
+  }
+  .page.wide .rows li:nth-last-child(2):nth-child(odd) {
+    border-bottom: 0;
+  }
 }
 .rows li.voided,
 .device.voided {
@@ -1201,8 +1242,19 @@ table.sum tr.strong {
 }
 .features {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  /* Six features: one a row on a phone, two on an iPad, three on a computer. Never a gap. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s3);
+}
+@media (min-width: 600px) {
+  .features {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1000px) {
+  .features {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 .feature {
   background: var(--surface);
