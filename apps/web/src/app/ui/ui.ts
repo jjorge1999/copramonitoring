@@ -133,8 +133,8 @@ export interface PickItem {
       @if (addLabel()) {
         @if (adding()) {
           <div class="add-row">
-            <input class="search" [placeholder]="'common.name' | t" [value]="newName()" (input)="newName.set($any($event.target).value)" />
-            <button type="button" class="btn primary" [disabled]="!newName().trim()" (click)="added.emit(newName().trim()); adding.set(false); newName.set('')">
+            <input class="search" [placeholder]="'common.name' | t" [value]="newName()" (input)="newName.set($any($event.target).value)" (keydown.enter)="saveNew()" />
+            <button type="button" class="btn primary" [disabled]="!newName().trim()" (click)="saveNew()">
               {{ 'common.save' | t }}
             </button>
           </div>
@@ -157,6 +157,14 @@ export class PickList {
   query = signal('');
   adding = signal(false);
   newName = signal('');
+
+  saveNew(): void {
+    const name = this.newName().trim();
+    if (!name) return;
+    this.added.emit(name);
+    this.adding.set(false);
+    this.newName.set('');
+  }
   shown = computed(() => {
     const q = this.query().trim().toLowerCase();
     return q ? this.items().filter((i) => i.label.toLowerCase().includes(q)) : this.items();

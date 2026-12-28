@@ -146,7 +146,7 @@ describe('Delivery report', () => {
     const { fixture, el } = mount(DeliveryPage, b.get(), OWNER);
     fixture.componentRef.setInput('id', d);
     await settle(fixture);
-    expect(el.textContent).toContain('Delivery D1-000002');
+    expect(el.textContent).toContain('Truck sold D1-000002');
     expect(el.textContent).toContain('Mill A');
     expect(el.textContent).toContain('990 kg');
     // ₱50,000 − ₱41,400 copra − ₱1,000 trucking − ₱0 loaders.
