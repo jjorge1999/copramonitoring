@@ -8,6 +8,7 @@ export function nameOf(state: State, id: string | null | undefined): string {
     state.app_user.find((x) => x.id === id)?.name ??
     state.worker.find((x) => x.id === id)?.name ??
     state.buyer.find((x) => x.id === id)?.name ??
+    state.shareholder.find((x) => x.id === id)?.name ??
     '?'
   );
 }

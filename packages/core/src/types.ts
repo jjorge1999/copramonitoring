@@ -181,6 +181,7 @@ export const MONEY_CATEGORIES = [
   'drying_fuel',
   'supplies',
   'other_expense',
+  'share_payout',
 ] as const;
 export type MoneyCategory = (typeof MONEY_CATEGORIES)[number];
 
@@ -211,7 +212,7 @@ export interface MoneyEntry extends Voidable {
   amountCents: number;
   fromHolder: string | null;
   toHolder: string | null;
-  linkType: 'purchase' | 'delivery' | 'advance' | 'repayment' | 'worker' | 'payslip' | null;
+  linkType: 'purchase' | 'delivery' | 'advance' | 'repayment' | 'worker' | 'payslip' | 'shareholder' | null;
   linkId: string | null;
   note: string | null;
   createdBy: string;
@@ -458,6 +459,50 @@ export interface PayAdjustment extends Voidable {
   decidedAt: string | null;
 }
 
+/** A person who gets a share of each delivery's profit. */
+export interface Shareholder {
+  id: string;
+  name: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export type ShareKind = 'percent' | 'fixed';
+
+/**
+ * One person's share in a share plan. A plan is every line with the same
+ * planId; the newest plan in force when a delivery is settled is the one used,
+ * so changing shares never changes past deliveries. Fixed shares are pesos per
+ * delivery and come off the profit first; percent shares split what is left
+ * and add up to 100%.
+ */
+export interface ShareRule {
+  id: string;
+  planId: string;
+  shareholderId: string;
+  kind: ShareKind;
+  /** Hundredths of a percent (2500 = 25%); null for a fixed share. */
+  percentBp: number | null;
+  /** Pesos per delivery, in centavos; null for a percent share. */
+  fixedCents: number | null;
+  effectiveAt: string;
+  setBy: string;
+  createdAt: string;
+}
+
+/**
+ * When a delivery's profit does not cover the fixed shares, the owner says
+ * whether fixed shares are paid anyway. The newest choice for a delivery counts;
+ * with no choice they are paid.
+ */
+export interface ShareChoice {
+  id: string;
+  deliveryId: string;
+  payFixed: number;
+  decidedBy: string;
+  decidedAt: string;
+}
+
 export interface State {
   app_user: AppUser[];
   farmer: Farmer[];
@@ -481,6 +526,9 @@ export interface State {
   drying: DryingBatch[];
   stock_count: StockCount[];
   pay_adjustment: PayAdjustment[];
+  shareholder: Shareholder[];
+  share_rule: ShareRule[];
+  share_choice: ShareChoice[];
 }
 
 export type TableName = keyof State;
@@ -510,6 +558,9 @@ export function emptyState(): State {
     drying: [],
     stock_count: [],
     pay_adjustment: [],
+    shareholder: [],
+    share_rule: [],
+    share_choice: [],
   };
 }
 

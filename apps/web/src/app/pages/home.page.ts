@@ -34,6 +34,9 @@ const ALERT_LINK: Record<AlertKind, string> = {
   large_expense: '/summary',
 };
 
+/** This phone's choice to show the This month card open or folded. */
+const MONTH_OPEN_KEY = 'copra.month_open';
+
 @Component({
   selector: 'app-home',
   imports: [TPipe, RouterLink, FitText],
@@ -77,18 +80,25 @@ const ALERT_LINK: Record<AlertKind, string> = {
 
       <!-- Owners: where the profit comes from, so buying never reads as all expense. -->
       @if (month(); as m) {
-        <section class="card month">
-          <h2>{{ 'home.month' | t }}</h2>
+        <section class="card month" [class.closed]="!monthOpen()">
+          <button type="button" class="fold" [attr.aria-expanded]="monthOpen()" [attr.aria-label]="(monthOpen() ? 'home.month_close' : 'home.month_open') | t" (click)="toggleMonth()">
+            <h2>{{ 'home.month' | t }}</h2>
+            <span class="fold-arrow" aria-hidden="true">{{ monthOpen() ? '▾' : '▸' }}</span>
+          </button>
           <dl class="readback">
+            @if (monthOpen()) {
             <div class="line"><dt>{{ 'home.m_in' | t }}</dt><dd class="tone-good">+{{ pesos(m.salesCents) }}</dd></div>
             @if (m.interestCents) {
               <div class="line"><dt>{{ 'home.m_interest' | t }}</dt><dd class="tone-good">+{{ pesos(m.interestCents) }}</dd></div>
             }
             <div class="line"><dt>{{ 'home.m_cost' | t }}</dt><dd>−{{ pesos(m.copraCostCents) }}</dd></div>
             <div class="line"><dt>{{ 'home.m_other' | t }}</dt><dd>−{{ pesos(m.otherCents) }}</dd></div>
+            }
             <div class="line strong"><dt>{{ 'home.m_profit' | t }}</dt><dd [class]="m.profitCents < 0 ? 'tone-bad' : 'tone-good'">{{ pesos(m.profitCents) }}</dd></div>
           </dl>
-          <p class="hint">{{ 'home.m_stock' | t: { kg: weight(m.stockG), amount: pesos(m.stockValueCents) } }}</p>
+          @if (monthOpen()) {
+            <p class="hint">{{ 'home.m_stock' | t: { kg: weight(m.stockG), amount: pesos(m.stockValueCents) } }}</p>
+          }
         </section>
       }
 
@@ -143,7 +153,7 @@ const ALERT_LINK: Record<AlertKind, string> = {
         </div>
       </section>
 
-      <a class="check-line" [class.bad]="!checksOk()" routerLink="/checks">{{ (checksOk() ? 'home.checks_ok' : 'home.checks_bad') | t }}</a>
+      <a class="check-line" [class.bad]="!checksOk()" routerLink="/checks"><span class="check-icon" aria-hidden="true">{{ checksOk() ? '✓' : '!' }}</span><span class="check-text">{{ (checksOk() ? 'home.checks_ok' : 'home.checks_bad') | t }}</span></a>
       <a class="btn big home-more" routerLink="/more">{{ 'home.more' | t }}</a>
     </main>
   `,
@@ -160,6 +170,14 @@ export class HomePage {
     const first = s.find((x) => x.items.length)!;
     this.news.set({ version, items: first.items.slice(0, 4).map((i) => i.lead || i.text) });
   });
+
+  /** The This month card folds to its profit line; each phone remembers. */
+  readonly monthOpen = signal(localStorage.getItem(MONTH_OPEN_KEY) !== '0');
+  toggleMonth() {
+    const open = !this.monthOpen();
+    this.monthOpen.set(open);
+    localStorage.setItem(MONTH_OPEN_KEY, open ? '1' : '0');
+  }
 
   seenNews() {
     const n = this.news();

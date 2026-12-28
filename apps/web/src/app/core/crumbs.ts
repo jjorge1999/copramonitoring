@@ -28,6 +28,9 @@ export function crumbsFor(path: string): Crumb[] {
   if (FROM_HOME.has(first)) return [HOME];
   if (FROM_MORE.has(first)) return [HOME, MORE];
   if (first === 'farmer') return [HOME, MORE, { link: '/farmers', key: 'more.farmers' }];
+  if (first === 'shareholders') {
+    return path.split(/[?#]/)[0]!.split('/').filter(Boolean).length > 1 ? [HOME, MORE, { link: '/shareholders', key: 'sh.title' }] : [HOME, MORE];
+  }
   if (first === 'paid-back') return [HOME, MORE, { link: '/list/advances', key: 'list.advances' }];
   if (first === 'delivery') return [HOME, MORE, { link: '/list/deliveries', key: 'list.deliveries' }];
   return [];

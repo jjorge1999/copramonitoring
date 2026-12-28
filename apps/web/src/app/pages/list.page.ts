@@ -274,11 +274,11 @@ export class ListPage {
             const who = e.fromHolder && e.toHolder ? `${nameOf(s, e.fromHolder)} → ${nameOf(s, e.toHolder)}` : nameOf(s, e.fromHolder ?? e.toHolder);
             return {
               id: e.id,
-              main: `${t(`cat.${e.category}` as Key)}${e.note ? ` · ${e.note}` : ''}`,
+              main: `${t(`cat.${e.category}` as Key)}${e.linkType === 'shareholder' ? ` · ${nameOf(s, e.linkId)}` : ''}${e.note ? ` · ${e.note}` : ''}`,
               side: l.effectCents ? `${l.effectCents > 0 ? '+' : '−'}${pesos(Math.abs(l.effectCents))}` : pesos(e.amountCents),
               sub: `${dateTime(e.date)} · ${who} · ${t('list.balance', { amount: pesos(l.runningCents) })}`,
               // A cash payback can go on its own; other linked lines go with their purchase, sale or advance.
-              voidTarget: !e.linkType || e.linkType === 'worker' || e.category === 'advance_repaid' ? (this.canVoid(e.createdBy, e.createdAt) ? 'money_entry' : undefined) : undefined,
+              voidTarget: !e.linkType || e.linkType === 'worker' || e.linkType === 'shareholder' || e.category === 'advance_repaid' ? (this.canVoid(e.createdBy, e.createdAt) ? 'money_entry' : undefined) : undefined,
             };
           });
       case 'stock':
@@ -392,8 +392,8 @@ export class ListPage {
       out.push({ id: p.id, at: p.voidedAt!, main: `${t('del.k_purchase')} · ${p.ticketNo} · ${nameOf(s, p.farmerId)}`, side: `${kg(p.grossG)} · ${pesos(p.amountCents)}`, sub: `${dateTime(p.createdAt)} · ${by(p)}` });
     for (const d of s.delivery.filter((x) => x.voidedAt))
       out.push({ id: d.id, at: d.voidedAt!, main: `${t('del.k_delivery')} · ${d.ticketNo} · ${nameOf(s, d.buyerId)}`, side: d.loadedG != null ? kg(d.loadedG) : '', sub: `${dateTime(d.createdAt)} · ${by(d)}` });
-    for (const e of s.money_entry.filter((x) => x.voidedAt && (!x.linkType || x.linkType === 'worker' || x.category === 'advance_repaid')))
-      out.push({ id: e.id, at: e.voidedAt!, main: `${t(`cat.${e.category}` as Key)}${e.note ? ` · ${e.note}` : ''}`, side: pesos(e.amountCents), sub: `${dateTime(e.date)} · ${by(e)}` });
+    for (const e of s.money_entry.filter((x) => x.voidedAt && (!x.linkType || x.linkType === 'worker' || x.linkType === 'shareholder' || x.category === 'advance_repaid')))
+      out.push({ id: e.id, at: e.voidedAt!, main: `${t(`cat.${e.category}` as Key)}${e.linkType === 'shareholder' ? ` · ${nameOf(s, e.linkId)}` : ''}${e.note ? ` · ${e.note}` : ''}`, side: pesos(e.amountCents), sub: `${dateTime(e.date)} · ${by(e)}` });
     for (const a of s.advance.filter((x) => x.voidedAt))
       out.push({ id: a.id, at: a.voidedAt!, main: `${t('del.k_advance')} · ${nameOf(s, a.partyId)}`, side: pesos(a.amountCents), sub: `${dateTime(a.createdAt)} · ${by(a)}` });
     for (const l of s.time_log.filter((x) => x.voidedAt))
