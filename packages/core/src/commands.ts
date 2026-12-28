@@ -30,6 +30,8 @@ import {
   type TimeType,
   type ApprovalRequest,
   type MoneyEntry,
+  type Delivery,
+  type DeletionLog,
   type Purchase,
   type Role,
   type SettingKey,
@@ -40,7 +42,7 @@ import {
 import { setting } from './dashboard';
 import { acceptedRateAt, haulPay, openRate, workerPay } from './workers';
 import { farmerRemoveBlock, isRemoved, workerRemoveBlock } from './people';
-import { amountFor, formatPesos, kgToG, pctToTenths } from './units';
+import { amountFor, formatKg, formatPesos, kgToG, pctToTenths } from './units';
 import { shareholderOwed } from './shares';
 
 export interface Actor {
@@ -91,6 +93,7 @@ export const COMMAND_TYPES = [
   'set_shares',
   'share_choice',
   'share_payout',
+  'erase',
 ] as const;
 export type CommandType = (typeof COMMAND_TYPES)[number];
 
@@ -110,8 +113,8 @@ export interface CommandEnvelope {
 
 export interface Change {
   table: TableName;
-  op: 'insert' | 'update';
-  /** For 'update', the key plus the fields that change. */
+  op: 'insert' | 'update' | 'delete';
+  /** For 'update', the key plus the fields that change; for 'delete', the key alone. */
   row: Record<string, unknown>;
 }
 
@@ -845,8 +848,10 @@ const handlers: Record<CommandType, Handler> = {
     if (row.voidedAt) fail('wrong_state');
     // The person who made an entry can mark it a mistake the same day; owners any time.
     // The manager fixes loaders' taps and loading jobs, which the tablet made.
+    // Purchases, sales, cash, advances, pay and the rest are owners' only (Jomz: "Those are critical
+    // transactions, ensure only owner has it"). The manager still fixes loaders' taps and loading jobs.
     const managerFix = actor.role === 'manager' && (target === 'time_log' || target === 'loading_job');
-    if (actor.role !== 'owner' && !managerFix && (row.createdBy !== actor.userId || manilaDate(row.createdAt) !== manilaDate(cmd.at))) fail('not_allowed');
+    if (actor.role !== 'owner' && !managerFix) fail('not_allowed');
     if (target === 'time_log') {
       const log = row as unknown as TimeLog;
       if (dayPaid(state, log.workerId, manilaDate(log.at))) fail('week_paid');
@@ -937,6 +942,66 @@ const handlers: Record<CommandType, Handler> = {
     const amountCents = int(p, 'amountCents', 1, MAX_CENTS)!;
     if (amountCents > shareholderOwed(state, h.id)) fail('too_much');
     return [money(cmd, '', { category: 'share_payout', amountCents, fromHolder: actor.userId, toHolder: null, linkType: 'shareholder', linkId: h.id, note: text(p, 'note', 200, false) }, actor, serverNow)];
+  },
+
+  // ---- owners erase an entry -------------------------------------------------
+  // Jomz: "no trace at all". Unlike void (a same-day "Mistake", kept on
+  // record), erase takes the rows out of the books for good, with everything
+  // that hangs on them, so cash, stock, advances, pay and profit are as if the
+  // entry was never made. Children go before parents (the database checks links).
+
+  erase(state, cmd, p, actor) {
+    requireOwner(actor);
+    const target = oneOf(p, 'target', ['purchase', 'delivery', 'money_entry', 'advance', 'payslip', 'pay_adjustment'] as const);
+    const targetId = id(p, 'targetId')!;
+    // A reason is needed: the deletion log keeps it with who, when and what.
+    const reason = (text(p, 'reason', 200) ?? '').trim() || fail('bad_input', 'reason');
+    const rows = state[target] as unknown as Array<{ id: string }>;
+    const row = rows.find((r) => r.id === targetId) ?? fail('not_found', target);
+    const gone: Change[] = [];
+    const del = (table: TableName, rid: string) => gone.push({ table, op: 'delete', row: { id: rid } });
+    const linked = (type: MoneyEntry['linkType'], lid: string) => state.money_entry.filter((e) => e.linkType === type && e.linkId === lid);
+    const repaymentsOf = (moneyEntryId: string) => state.advance_repayment.filter((r) => r.moneyEntryId === moneyEntryId);
+    const updates: Change[] = [];
+    if (target === 'purchase') {
+      for (const r of state.advance_repayment.filter((r) => r.purchaseId === targetId)) del('advance_repayment', r.id);
+      for (const e of linked('purchase', targetId)) del('money_entry', e.id);
+    }
+    if (target === 'delivery') {
+      for (const e of linked('delivery', targetId)) del('money_entry', e.id);
+      for (const c of state.share_choice.filter((c) => c.deliveryId === targetId)) del('share_choice', c.id);
+      // Loading work on that truck stays (it is the loaders' pay) but no longer points at it.
+      for (const j of state.loading_job.filter((j) => j.deliveryId === targetId)) updates.push({ table: 'loading_job', op: 'update', row: { id: j.id, deliveryId: null } });
+    }
+    if (target === 'money_entry') {
+      const e = row as unknown as MoneyEntry;
+      const cashPayback = e.linkType === 'advance' && e.category === 'advance_repaid';
+      const truckTrucking = e.linkType === 'delivery' && e.category === 'hauling';
+      if (e.linkType && e.linkType !== 'worker' && e.linkType !== 'shareholder' && !cashPayback && !truckTrucking) fail('wrong_state', 'linked');
+      for (const r of repaymentsOf(targetId)) del('advance_repayment', r.id);
+      if (truckTrucking) {
+        // The truck's trucking cost is what its profit uses, so it goes too.
+        const d = state.delivery.find((x) => x.id === e.linkId);
+        if (d) updates.push({ table: 'delivery', op: 'update', row: { id: d.id, haulingCents: Math.max(0, d.haulingCents - e.amountCents) } });
+      }
+    }
+    if (target === 'advance') {
+      if (state.advance_repayment.some((r) => r.advanceId === targetId)) fail('wrong_state', 'has_repayments');
+      for (const e of linked('advance', targetId)) del('money_entry', e.id);
+      for (const r of state.request.filter((r) => r.refId === targetId)) del('request', r.id);
+    }
+    if (target === 'payslip') {
+      for (const r of repaymentsOf(targetId)) del('advance_repayment', r.id);
+      for (const e of linked('payslip', targetId)) del('money_entry', e.id);
+    }
+    if (target === 'pay_adjustment') {
+      const a = row as unknown as PayAdjustment;
+      if (dayPaid(state, a.workerId, a.date)) fail('week_paid');
+      for (const r of state.request.filter((r) => r.refId === targetId)) del('request', r.id);
+    }
+    del(target, targetId);
+    const log: DeletionLog = { id: cmd.id, tableName: target, ...erasedSummary(state, target, row), reason, deletedBy: actor.userId, deletedAt: cmd.at };
+    return [...updates, ...gone, { table: 'deletion_log', op: 'insert', row: { ...log } }];
   },
 
   // ---- removing people ------------------------------------------------------
@@ -1231,6 +1296,36 @@ const handlers: Record<CommandType, Handler> = {
 
 const TIME_TYPES = ['in', 'lunch', 'break', 'back', 'out'] as const satisfies readonly TimeType[];
 
+/** A few words on an erased entry for the deletion log: ticket, names, weight and amount. */
+function erasedSummary(state: State, target: string, row: unknown): Pick<DeletionLog, 'kind' | 'summary' | 'amountCents' | 'entryAt'> {
+  const name = (id: string | null) =>
+    !id ? '' : (state.farmer.find((x) => x.id === id) ?? state.buyer.find((x) => x.id === id) ?? state.worker.find((x) => x.id === id) ?? state.shareholder.find((x) => x.id === id) ?? state.app_user.find((x) => x.id === id))?.name ?? '';
+  const join = (...parts: (string | null | false | undefined)[]) => parts.filter(Boolean).join(' · ');
+  if (target === 'purchase') {
+    const x = row as Purchase;
+    return { kind: target, summary: join(x.ticketNo, name(x.farmerId), formatKg(x.grossG), formatPesos(x.amountCents)), amountCents: x.amountCents, entryAt: x.createdAt };
+  }
+  if (target === 'delivery') {
+    const x = row as Delivery;
+    return { kind: target, summary: join(x.ticketNo, name(x.buyerId), x.loadedG != null && formatKg(x.loadedG), x.receivedCents != null && formatPesos(x.receivedCents)), amountCents: x.receivedCents, entryAt: x.createdAt };
+  }
+  if (target === 'money_entry') {
+    const x = row as MoneyEntry;
+    const party = x.linkType === 'shareholder' || x.linkType === 'worker' ? name(x.linkId) : name(x.fromHolder ?? x.toHolder);
+    return { kind: x.category, summary: join(party, formatPesos(x.amountCents), x.note), amountCents: x.amountCents, entryAt: x.date };
+  }
+  if (target === 'advance') {
+    const x = row as Advance;
+    return { kind: target, summary: join(name(x.partyId), formatPesos(x.amountCents)), amountCents: x.amountCents, entryAt: x.createdAt };
+  }
+  if (target === 'payslip') {
+    const x = row as Payslip;
+    return { kind: target, summary: join(name(x.workerId), `${x.weekStart} – ${x.weekEnd}`, formatPesos(x.netCents)), amountCents: x.netCents, entryAt: x.createdAt };
+  }
+  const x = row as PayAdjustment;
+  return { kind: target, summary: join(name(x.workerId), x.date, formatPesos(x.amountCents), x.reason), amountCents: x.amountCents, entryAt: x.createdAt };
+}
+
 function loaderById(state: State, workerId: string) {
   return state.worker.find((w) => w.id === workerId && w.kind === 'loader') ?? fail('not_found', 'loader');
 }
@@ -1317,7 +1412,9 @@ export function applyChanges(state: State, changes: readonly Change[]): State {
     const rows = next[ch.table] as unknown as Record<string, unknown>[];
     const key = ch.table === 'setting' ? 'key' : 'id';
     const i = rows.findIndex((r) => r[key] === ch.row[key]);
-    if (ch.op === 'insert' && i < 0) rows.push({ ...ch.row });
+    if (ch.op === 'delete') {
+      if (i >= 0) rows.splice(i, 1);
+    } else if (ch.op === 'insert' && i < 0) rows.push({ ...ch.row });
     else if (i >= 0) rows[i] = { ...rows[i], ...ch.row };
     else if (ch.op === 'update' && ch.table === 'setting') rows.push({ ...ch.row });
   }
