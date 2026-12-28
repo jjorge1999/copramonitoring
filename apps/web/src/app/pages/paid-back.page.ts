@@ -1,5 +1,5 @@
 import { Component, computed, inject, input, signal, type OnInit } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { advanceBalances, holderBalance } from '@copra/core';
 import { BooksService } from '../core/books.service';
 import { pesos } from '../core/format';
@@ -17,7 +17,7 @@ import { NumberInput, ReadBack, TopBar, errorKey } from '../ui/ui';
   selector: 'app-paid-back',
   imports: [TPipe, TopBar, NumberInput, ReadBack, RouterLink],
   template: `
-    <app-top [title]="'pb.title' | t" [back]="step() === 'check' ? backFn : null" />
+    <app-top [title]="'pb.title' | t" [back]="step() === 'check' || from() ? backFn : null" />
     <main class="page">
       @if (!bal() && step() !== 'done') {
         <p class="hint">{{ 'pb.nothing' | t }}</p>
@@ -37,7 +37,11 @@ import { NumberInput, ReadBack, TopBar, errorKey } from '../ui/ui';
           }
           @case ('done') {
             <p class="saved">{{ 'common.saved' | t }} {{ sentence() }}</p>
-            <a class="btn primary big" routerLink="/list/advances">{{ 'list.advances' | t }}</a>
+            @if (from()) {
+              <a class="btn primary big" [routerLink]="['/farmer', from()]">{{ 'farm.statement' | t: { name: name() } }}</a>
+            } @else {
+              <a class="btn primary big" routerLink="/list/advances">{{ 'list.advances' | t }}</a>
+            }
             <a class="btn big" routerLink="/">{{ 'common.home' | t }}</a>
           }
         }
@@ -47,6 +51,9 @@ import { NumberInput, ReadBack, TopBar, errorKey } from '../ui/ui';
 })
 export class PaidBackPage implements OnInit {
   readonly id = input.required<string>();
+  /** The farmer whose statement this was opened from, so Back goes there. */
+  readonly from = input<string | undefined>();
+  private router = inject(Router);
   private books = inject(BooksService);
   private session = inject(SessionService);
   private i18n = inject(I18n);
@@ -55,7 +62,10 @@ export class PaidBackPage implements OnInit {
   readonly error = signal('');
   readonly busy = signal(false);
 
-  readonly backFn = () => this.step.set('amount');
+  readonly backFn = () => {
+    if (this.step() === 'check') this.step.set('amount');
+    else void this.router.navigate(['/farmer', this.from()]);
+  };
 
   /** The advance and what is left on it, while something is still owed. */
   readonly bal = computed(() => {
