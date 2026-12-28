@@ -63,6 +63,7 @@ export const routes: Routes = [
       { path: 'summary', canActivate: [ownerOnly], loadComponent: () => import('./pages/summary.page').then((m) => m.SummaryPage) },
       { path: 'pca', canActivate: [ownerOnly], loadComponent: () => import('./pages/summary.page').then((m) => m.PcaPage) },
       { path: 'list/:kind', loadComponent: () => import('./pages/list.page').then((m) => m.ListPage) },
+      { path: 'whats-new', loadComponent: () => import('./pages/whats-new.page').then((m) => m.WhatsNewPage) },
       { path: 'checks', loadComponent: () => import('./pages/checks.page').then((m) => m.ChecksPage) },
       { path: 'settings', loadComponent: () => import('./pages/settings.page').then((m) => m.SettingsPage) },
       { path: 'receipt/:kind/:id', loadComponent: () => import('./pages/receipt.page').then((m) => m.ReceiptPage) },

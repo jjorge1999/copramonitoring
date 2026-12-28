@@ -1,4 +1,4 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { alerts, bigNumbers, buyPriceAt, holderBalance, live, manilaDate, runChecks, stockSummary, type AlertKind } from '@copra/core';
 import { BooksService } from '../core/books.service';
@@ -8,6 +8,8 @@ import { I18n, TPipe } from '../core/i18n';
 import { SessionService } from '../core/session.service';
 import { nameOf } from '../core/names';
 import { TONE_MARK, signTone, type Tone } from '../ui/ui';
+import { NEWS_SEEN_KEY, newsVersion } from '../core/whats-new';
+import { loadNews } from './whats-new.page';
 import { FitText } from '../ui/fit';
 
 interface Tile {
@@ -49,6 +51,21 @@ const ALERT_LINK: Record<AlertKind, string> = {
         }
       </p>
 
+      @if (news(); as n) {
+        <!-- Once after an update: what changed, closed with one OK. -->
+        <section class="card news-note">
+          <p class="sentence">{{ 'news.note' | t }}</p>
+          <ul class="news">
+            @for (i of n.items; track i) {
+              <li><strong>{{ i }}</strong></li>
+            }
+          </ul>
+          <div class="yes-no">
+            <a class="btn" routerLink="/whats-new" (click)="seenNews()">{{ 'news.more' | t }}</a>
+            <button type="button" class="btn yes" (click)="seenNews()">{{ 'common.ok' | t }}</button>
+          </div>
+        </section>
+      }
       <section class="tiles">
         @for (tile of tiles(); track tile.label) {
           <a class="tile" data-fit-wide [class]="tile.tone ? 'tile tone-' + tile.tone : 'tile'" [routerLink]="tile.link">
@@ -81,6 +98,22 @@ const ALERT_LINK: Record<AlertKind, string> = {
   `,
 })
 export class HomePage {
+  /** The newest What's new section, shown once per change. */
+  readonly news = signal<{ version: string; items: string[] } | null>(null);
+  private readonly loadNewsNote = loadNews().then((s) => {
+    if (!s) return;
+    const version = newsVersion(s);
+    if (!version || localStorage.getItem(NEWS_SEEN_KEY) === version) return;
+    const first = s.find((x) => x.items.length)!;
+    this.news.set({ version, items: first.items.slice(0, 4).map((i) => i.lead || i.text) });
+  });
+
+  seenNews() {
+    const n = this.news();
+    if (n) localStorage.setItem(NEWS_SEEN_KEY, n.version);
+    this.news.set(null);
+  }
+
   readonly books = inject(BooksService);
   readonly session = inject(SessionService);
   private i18n = inject(I18n);

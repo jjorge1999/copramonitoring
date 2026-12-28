@@ -60,6 +60,7 @@ import { InstallPanel } from '../ui/install';
       <h2>{{ 'more.g_app' | t }}</h2>
       <app-install [signedIn]="true" />
       <div class="stack">
+        <a class="btn big" routerLink="/whats-new">{{ 'news.title' | t }}</a>
         <a class="btn big" routerLink="/checks">{{ 'checks.title' | t }}</a>
         <a class="btn big" routerLink="/settings">{{ 'more.settings' | t }}</a>
         <button type="button" class="btn big" (click)="lock()">{{ 'more.lock' | t }}</button>
