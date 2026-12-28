@@ -19,6 +19,8 @@ import {
   live,
   type Advance,
   type AdvanceRepayment,
+  type DryingBatch,
+  type StockCount,
   type InterestType,
   type Payslip,
   type TimeLog,
@@ -71,6 +73,10 @@ export const COMMAND_TYPES = [
   'fix_time',
   'set_pin',
   'pay_week',
+  'drying_start',
+  'drying_done',
+  'stock_count',
+  'stock_count_accept',
 ] as const;
 export type CommandType = (typeof COMMAND_TYPES)[number];
 
@@ -768,7 +774,7 @@ const handlers: Record<CommandType, Handler> = {
   },
 
   void(state, cmd, p, actor) {
-    const target = oneOf(p, 'target', ['purchase', 'delivery', 'money_entry', 'advance', 'time_log', 'loading_job', 'payslip'] as const);
+    const target = oneOf(p, 'target', ['purchase', 'delivery', 'money_entry', 'advance', 'time_log', 'loading_job', 'payslip', 'drying', 'stock_count'] as const);
     const targetId = id(p, 'targetId')!;
     const reason = text(p, 'reason', 200)!;
     const rows = state[target] as Array<{ id: string; createdBy: string; createdAt: string; voidedAt: string | null }>;
@@ -938,6 +944,72 @@ const handlers: Record<CommandType, Handler> = {
       changes.push({ table: 'advance_repayment', op: 'insert', row: { ...r } });
     });
     return changes;
+  },
+
+  // ---- drying and stock counts ---------------------------------------------
+
+  /** Copra goes into the dryer. Nothing changes in the stock until it is done. */
+  drying_start(state, cmd, p, actor, serverNow) {
+    const inG = kgToG(num(p, 'inKg', 0.1, MAX_KG)!);
+    // Moisture going in: typed, or the average of the copra in the bodega.
+    const typed = num(p, 'moisturePct', 0, 100, false);
+    const inMoistureTenths = typed != null ? pctToTenths(typed) : stockSummary(state).avgMoistureTenths || 60;
+    if (inMoistureTenths >= 1000) fail('bad_input', 'moisturePct');
+    const row: DryingBatch = {
+      id: cmd.id,
+      startedAt: cmd.at,
+      inG,
+      inMoistureTenths,
+      outG: null,
+      outMoistureTenths: null,
+      doneAt: null,
+      doneBy: null,
+      createdBy: actor.userId,
+      createdAt: cmd.at,
+      syncedAt: serverNow,
+      ...voidFields(),
+    };
+    return [{ table: 'drying', op: 'insert', row: { ...row } }];
+  },
+
+  /** Copra comes out of the dryer: the weight that dried off leaves the stock. */
+  drying_done(state, cmd, p, actor) {
+    const b = state.drying.find((x) => x.id === id(p, 'batchId') && !x.voidedAt) ?? fail('not_found', 'drying');
+    if (b.doneAt) fail('wrong_state');
+    const outG = kgToG(num(p, 'outKg', 0.1, MAX_KG)!);
+    if (outG > b.inG) fail('bad_input', 'outKg');
+    const outMoistureTenths = pctToTenths(num(p, 'moisturePct', 0, 100)!);
+    if (outMoistureTenths > b.inMoistureTenths) fail('bad_input', 'moisturePct');
+    if (Date.parse(cmd.at) < Date.parse(b.startedAt)) fail('bad_input', 'at');
+    return [{ table: 'drying', op: 'update', row: { id: b.id, outG, outMoistureTenths, doneAt: cmd.at, doneBy: actor.userId } }];
+  },
+
+  /** A physical count of the copra. The records' number at that moment is kept with it. */
+  stock_count(state, cmd, p, actor, serverNow) {
+    const countedG = kgToG(num(p, 'countedKg', 0, MAX_KG * 100)!);
+    const atState = stockSummary({ ...state, purchase: state.purchase.filter((x) => x.createdAt <= cmd.at), delivery: state.delivery.filter((d) => !d.loadedAt || d.loadedAt <= cmd.at) });
+    const row: StockCount = {
+      id: cmd.id,
+      countedAt: cmd.at,
+      countedG,
+      systemG: atState.onHandG,
+      note: text(p, 'note', 200, false),
+      acceptedAt: null,
+      acceptedBy: null,
+      createdBy: actor.userId,
+      createdAt: cmd.at,
+      syncedAt: serverNow,
+      ...voidFields(),
+    };
+    return [{ table: 'stock_count', op: 'insert', row: { ...row } }];
+  },
+
+  /** An owner uses a count: the stock is set to what was counted, from the moment it was counted. */
+  stock_count_accept(state, cmd, p, actor) {
+    requireOwner(actor);
+    const c = state.stock_count.find((x) => x.id === id(p, 'countId') && !x.voidedAt) ?? fail('not_found', 'count');
+    if (c.acceptedAt) fail('wrong_state');
+    return [{ table: 'stock_count', op: 'update', row: { id: c.id, acceptedAt: cmd.at, acceptedBy: actor.userId } }];
   },
 };
 

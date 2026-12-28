@@ -52,6 +52,14 @@ export const COLUMNS: { readonly [T in TableName]: readonly string[] } = {
     'createdBy', 'createdAt', 'syncedAt', 'voidedAt', 'voidedBy', 'voidReason',
   ],
   pin: ['id', 'kind', 'salt', 'hash', 'setBy', 'setAt'],
+  drying: [
+    'id', 'startedAt', 'inG', 'inMoistureTenths', 'outG', 'outMoistureTenths', 'doneAt', 'doneBy', 'createdBy', 'createdAt',
+    'syncedAt', 'voidedAt', 'voidedBy', 'voidReason',
+  ],
+  stock_count: [
+    'id', 'countedAt', 'countedG', 'systemG', 'note', 'acceptedAt', 'acceptedBy', 'createdBy', 'createdAt', 'syncedAt',
+    'voidedAt', 'voidedBy', 'voidReason',
+  ],
 };
 
 /** Primary key column of each table. */

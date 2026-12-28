@@ -378,6 +378,44 @@ export interface Pin {
   setAt: string;
 }
 
+/**
+ * A batch of copra dried at the warehouse. Starting it changes nothing; when it
+ * is done, the bodega loses the weight that dried off (the cost stays, so each
+ * kilo left costs a little more). The app compares the weight out with what
+ * the moisture change explains.
+ */
+export interface DryingBatch extends Voidable {
+  id: string;
+  startedAt: string;
+  inG: number;
+  inMoistureTenths: number;
+  outG: number | null;
+  outMoistureTenths: number | null;
+  doneAt: string | null;
+  doneBy: string | null;
+  createdBy: string;
+  createdAt: string;
+  syncedAt: string | null;
+}
+
+/**
+ * A physical count of the copra in the bodega. `systemG` is what the records
+ * said at that moment. Owners can use a count to set the stock to what was
+ * counted (accepted): the difference is booked then as weight lost or found.
+ */
+export interface StockCount extends Voidable {
+  id: string;
+  countedAt: string;
+  countedG: number;
+  systemG: number;
+  note: string | null;
+  acceptedAt: string | null;
+  acceptedBy: string | null;
+  createdBy: string;
+  createdAt: string;
+  syncedAt: string | null;
+}
+
 export interface State {
   app_user: AppUser[];
   farmer: Farmer[];
@@ -398,6 +436,8 @@ export interface State {
   loading_job_crew: LoadingCrew[];
   payslip: Payslip[];
   pin: Pin[];
+  drying: DryingBatch[];
+  stock_count: StockCount[];
 }
 
 export type TableName = keyof State;
@@ -424,6 +464,8 @@ export function emptyState(): State {
     loading_job_crew: [],
     payslip: [],
     pin: [],
+    drying: [],
+    stock_count: [],
   };
 }
 

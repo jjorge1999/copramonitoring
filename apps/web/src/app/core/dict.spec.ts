@@ -23,7 +23,7 @@ describe('labels', () => {
     for (const c of [...MONEY_CATEGORIES, ...CASH_OUT_CATEGORIES]) expect(has(`cat.${c}`), c).toBe(true);
     for (const c of COMMAND_TYPES) expect(has(`cmd.${c}`), c).toBe(true);
     for (const c of runChecks(emptyState(), new Date().toISOString())) expect(has(`check.${c.id}`), c.id).toBe(true);
-    for (const a of ['truckload_ready', 'request_pending', 'rate_to_accept', 'advance_overdue', 'cash_count_off', 'check_failed', 'price_not_set', 'delivery_to_settle', 'time_out_missing']) {
+    for (const a of ['truckload_ready', 'request_pending', 'rate_to_accept', 'advance_overdue', 'cash_count_off', 'check_failed', 'price_not_set', 'delivery_to_settle', 'time_out_missing', 'stock_count_off']) {
       expect(has(`alert.${a}`), a).toBe(true);
     }
   });

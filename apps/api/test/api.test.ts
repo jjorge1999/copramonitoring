@@ -293,3 +293,39 @@ describe('phase 2: interest, the site tablet and the pay sheet', () => {
     expect(t3.advance[0]).toMatchObject({ borrowerSignature: null, termsText: null, interestCents: 9_00 });
   });
 });
+
+describe('phase 3: drying, stock counts and statements', () => {
+  it('saves a drying batch and a used stock count, and the books still add up', async () => {
+    const nanay = await person('Nanay', 'owner');
+    const mgr = await person('Manager', 'manager');
+    const farmer = cmd('add_farmer', { name: 'Pedro Santos' });
+    const r1 = await call('POST', '/api/commands', {
+      token: nanay.token,
+      body: {
+        commands: [
+          cmd('cash_in', { category: 'capital_in', amountCents: 100_000_00 }),
+          farmer,
+          cmd('purchase', { ticketNo: `${nanay.deviceCode}-000001`, farmerId: farmer.id, grossKg: 1000, moisturePct: 12, priceCentsPerKg: 45_00 }),
+        ],
+      },
+    });
+    expect(r1.data.results.every((r: any) => r.ok)).toBe(true);
+    const start = cmd('drying_start', { inKg: 1000 });
+    const r2 = await call('POST', '/api/commands', { token: mgr.token, body: { commands: [start, cmd('drying_done', { batchId: start.id, outKg: 930, moisturePct: 6 })] } });
+    expect(r2.data.results.map((r: any) => r.error ?? 'ok')).toEqual(['ok', 'ok']);
+    const count = cmd('stock_count', { countedKg: 925 });
+    const r3 = await call('POST', '/api/commands', { token: mgr.token, body: { commands: [count, cmd('stock_count_accept', { countId: count.id })] } });
+    expect(r3.data.results.map((r: any) => r.error ?? 'ok')).toEqual(['ok', 'not_allowed']);
+    const r4 = await call('POST', '/api/commands', { token: nanay.token, body: { commands: [cmd('stock_count_accept', { countId: count.id })] } });
+    expect(r4.data.results[0].ok).toBe(true);
+    const s = (await call('GET', '/api/state', { token: nanay.token })).data.state as State;
+    expect(s.drying[0]).toMatchObject({ inG: 1_000_000, outG: 930_000, inMoistureTenths: 120, outMoistureTenths: 60 });
+    expect(s.stock_count[0]).toMatchObject({ countedG: 925_000, systemG: 930_000, acceptedBy: nanay.id });
+    expect(runChecks(s, new Date().toISOString()).filter((c) => !c.ok && c.level === 'error')).toEqual([]);
+    // The site tablet never receives these.
+    const tablet = await person('Site tablet', 'site');
+    const t = (await call('GET', '/api/state', { token: tablet.token })).data.state as State;
+    expect(t.drying).toEqual([]);
+    expect(t.stock_count).toEqual([]);
+  });
+});
