@@ -821,8 +821,9 @@ const handlers: Record<CommandType, Handler> = {
 
   set_setting(state, cmd, p, actor) {
     requireOwner(actor);
-    const key = oneOf(p, 'key', ['truckload_kg', 'target_gap_cents', 'default_haul_cents_per_kg', 'default_daily_cents', 'pay_week_start'] as const satisfies readonly SettingKey[]);
-    const value = key === 'pay_week_start' ? int(p, 'value', 1, 7)! : int(p, 'value', 0, MAX_CENTS)!;
+    const key = oneOf(p, 'key', ['truckload_kg', 'target_gap_cents', 'default_haul_cents_per_kg', 'default_daily_cents', 'pay_week_start', 'large_expense_cents', 'cash_count_days'] as const satisfies readonly SettingKey[]);
+    const value =
+      key === 'pay_week_start' ? int(p, 'value', 1, 7)! : key === 'cash_count_days' ? int(p, 'value', 0, 60)! : int(p, 'value', 0, MAX_CENTS)!;
     const exists = state.setting.some((s) => s.key === key);
     return [{ table: 'setting', op: exists ? 'update' : 'insert', row: { key, value: String(value), updatedBy: actor.userId, updatedAt: cmd.at } }];
   },

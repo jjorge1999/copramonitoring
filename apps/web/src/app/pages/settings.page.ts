@@ -98,6 +98,8 @@ export class SettingsPage {
     { key: 'target_gap_cents', label: 'settings.target_gap', factor: 100, unit: '₱/kg' },
     { key: 'default_haul_cents_per_kg', label: 'settings.haul_rate', factor: 100, unit: '₱/kg' },
     { key: 'default_daily_cents', label: 'settings.daily_rate', factor: 100, unit: '₱' },
+    { key: 'large_expense_cents', label: 'settings.large_expense', factor: 100, unit: '₱' },
+    { key: 'cash_count_days', label: 'settings.cash_count_days', factor: 1, unit: '' },
   ];
 
   private readonly state = computed(() => this.books.state());

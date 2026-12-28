@@ -1,6 +1,7 @@
 import { advanceBalances, advancesOwed, interestReceived } from './advances';
 import { missingTimeOuts } from './loaders';
 import { countResult, deliveryLoaderPay, openStockCount } from './reports';
+import { handlerCash, largeExpenses } from './summary';
 import { cashOnHand, holderBalance, holderBalances, outsideFlows } from './ledger';
 import { weightAfterMoistureChange } from './moisture';
 import { buyingByMode, buyPriceAt, priceFor, sellPrice } from './prices';
@@ -256,7 +257,9 @@ export type AlertKind =
   | 'price_not_set'
   | 'delivery_to_settle'
   | 'time_out_missing'
-  | 'stock_count_off';
+  | 'stock_count_off'
+  | 'cash_not_counted'
+  | 'large_expense';
 
 export interface Alert {
   kind: AlertKind;
@@ -290,6 +293,23 @@ export function alerts(state: State, nowIso: string, me?: { id: string; role: 'o
   const count = openStockCount(state);
   if (count && count.countedG !== count.systemG && (!me || me.role === 'owner')) {
     out.push({ kind: 'stock_count_off', refId: count.id, amount: countResult(count).diffG });
+  }
+  // A manager holding business cash who has not counted it for a while.
+  if (!me || me.role !== 'site') {
+    const managers = new Set(state.app_user.filter((u) => u.role === 'manager').map((u) => u.id));
+    for (const h of handlerCash(state, nowIso)) {
+      if (!h.countDue || !managers.has(h.holderId)) continue;
+      if (me && me.role === 'manager' && me.id !== h.holderId) continue;
+      out.push({ kind: 'cash_not_counted', refId: h.holderId, amount: h.expectedCents, data: { holderId: h.holderId, days: h.daysSinceCount ?? -1 } });
+    }
+  }
+  // Large costs in the last 7 days, for the owners, other than their own.
+  if (!me || me.role === 'owner') {
+    const from = new Date(Date.parse(nowIso) - 7 * 86400000).toISOString();
+    for (const e of largeExpenses(state, from, new Date(Date.parse(nowIso) + 1).toISOString())) {
+      if (me && e.createdBy === me.id) continue;
+      out.push({ kind: 'large_expense', refId: e.id, amount: e.amountCents, data: { category: e.category, by: e.createdBy } });
+    }
   }
   for (const c of runChecks(state, nowIso)) if (!c.ok && c.level === 'error') out.push({ kind: 'check_failed', refId: c.id });
   return out;
