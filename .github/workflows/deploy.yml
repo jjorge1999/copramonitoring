@@ -54,11 +54,12 @@ jobs:
         if: steps.secrets.outputs.ready == 'true'
         run: npm run db:migrate:remote -w @copra/api
 
-      - name: Deploy to Cloudflare Pages (app + /api Function)
-        if: steps.secrets.outputs.ready == 'true'
-        run: npm run upload -w @copra/pages -- --commit-hash="$GITHUB_SHA"
-
+      # Before the upload: a Pages secret only reaches deployments made after it is set.
       - name: Set the admin key
         if: steps.secrets.outputs.ready == 'true' && env.ADMIN_KEY != ''
         working-directory: apps/pages
         run: printf '%s' "$ADMIN_KEY" | npx wrangler pages secret put ADMIN_KEY --project-name copramonitoring
+
+      - name: Deploy to Cloudflare Pages (app + /api Function)
+        if: steps.secrets.outputs.ready == 'true'
+        run: npm run upload -w @copra/pages -- --commit-hash="$GITHUB_SHA"
