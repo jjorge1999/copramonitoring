@@ -6,10 +6,11 @@ import { BooksService } from '../core/books.service';
 import { I18n } from '../core/i18n';
 import { SessionService } from '../core/session.service';
 import { MorePage } from './more.page';
+import { InstallService } from '../core/install.service';
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-function open(opts: { stuck?: number; unsent?: number } = {}) {
+function open(opts: { stuck?: number; unsent?: number; apk?: boolean } = {}) {
   const outbox = signal<any[]>(Array.from({ length: opts.unsent ?? 0 }, (_, i) => ({ id: `c${i}` })));
   let syncs = 0;
   let signOuts = 0;
@@ -32,7 +33,12 @@ function open(opts: { stuck?: number; unsent?: number } = {}) {
   };
   TestBed.configureTestingModule({
     imports: [MorePage],
-    providers: [provideRouter([]), { provide: BooksService, useValue: books }, { provide: SessionService, useValue: session }],
+    providers: [
+      provideRouter([]),
+      { provide: BooksService, useValue: books },
+      { provide: SessionService, useValue: session },
+      { provide: InstallService, useValue: { apkReady: signal(opts.apk ?? false), isAndroid: () => false, way: () => null, prompt: () => {} } },
+    ],
   });
   TestBed.inject(I18n).setLang('en');
   const fixture = TestBed.createComponent(MorePage);
@@ -79,5 +85,19 @@ describe('sign out of this phone', () => {
     await t.tap('No');
     expect(t.el.querySelector('.readback')).toBeNull();
     expect(t.counts().signOuts).toBe(0);
+  });
+});
+
+describe('the Android app on More', () => {
+  it('is offered on every phone once it is built, saying it is for Android', () => {
+    const t = open({ apk: true });
+    const card = t.el.querySelector('.apk')!;
+    expect(card.textContent).toContain('For Android phones only');
+    expect(card.querySelector('a')!.getAttribute('href')).toBe('/copra.apk');
+  });
+
+  it('is not shown before it is built', () => {
+    const t = open();
+    expect(t.el.querySelector('.apk')).toBeNull();
   });
 });

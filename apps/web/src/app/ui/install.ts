@@ -62,5 +62,7 @@ export class InstallPanel {
   readonly apkReady = input<boolean | null>(null);
   readonly apk = APK_URL;
   readonly way = computed(() => this.install.way());
-  readonly showApk = computed(() => (this.apkReady() ?? this.install.apkReady()) && this.install.isAndroid());
+  /** More shows the Android app on a card of its own, for every device, so it is left out here. */
+  readonly apkFile = input(true);
+  readonly showApk = computed(() => this.apkFile() && (this.apkReady() ?? this.install.apkReady()) && this.install.isAndroid());
 }

@@ -5,6 +5,7 @@ import { I18n, TPipe } from '../core/i18n';
 import { SessionService } from '../core/session.service';
 import { ReadBack, TopBar, errorKey } from '../ui/ui';
 import { InstallPanel } from '../ui/install';
+import { APK_URL, InstallService } from '../core/install.service';
 
 @Component({
   selector: 'app-more',
@@ -58,7 +59,15 @@ import { InstallPanel } from '../ui/install';
         }
       </div>
       <h2>{{ 'more.g_app' | t }}</h2>
-      <app-install [signedIn]="true" />
+      <app-install [signedIn]="true" [apkFile]="false" />
+      @if (install.apkReady()) {
+        <section class="card apk">
+          <p class="q-text">{{ 'install.apk_title' | t }}</p>
+          <p class="hint">{{ 'install.apk_who' | t }}</p>
+          <a class="btn big" [href]="apk" download>{{ 'install.apk' | t }}</a>
+          <p class="hint">{{ 'install.apk_note' | t }}</p>
+        </section>
+      }
       <div class="stack">
         <a class="btn big" routerLink="/whats-new">{{ 'news.title' | t }}</a>
         <a class="btn big" routerLink="/checks">{{ 'checks.title' | t }}</a>
@@ -72,6 +81,8 @@ import { InstallPanel } from '../ui/install';
 })
 export class MorePage {
   readonly session = inject(SessionService);
+  readonly install = inject(InstallService);
+  readonly apk = APK_URL;
   private books = inject(BooksService);
   private router = inject(Router);
   readonly pending = computed(() => this.books.state().request.filter((r) => r.status === 'pending').length);
