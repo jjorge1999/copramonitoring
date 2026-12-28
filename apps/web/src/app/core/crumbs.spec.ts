@@ -16,6 +16,7 @@ describe('breadcrumbs', () => {
     expect(keys('/list/cash?x=1')).toEqual(['common.home', 'home.more']);
     expect(keys('/farmer/abc')).toEqual(['common.home', 'home.more', 'more.farmers']);
     expect(crumbsFor('/farmer/abc').map((c) => c.link)).toEqual(['/', '/more', '/farmers']);
+    expect(crumbsFor('/paid-back/adv1').map((c) => c.link)).toEqual(['/', '/more', '/list/advances']);
     expect(keys('/delivery/abc')).toEqual(['common.home', 'home.more', 'list.deliveries']);
     expect(keys('/setup')).toEqual([]);
     expect(keys('/tablet')).toEqual([]);

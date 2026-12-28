@@ -35,6 +35,8 @@ interface Row {
   voided?: boolean;
   /** Set when this person may mark the entry a mistake. */
   voidTarget?: 'purchase' | 'delivery' | 'money_entry' | 'advance';
+  /** Set when something is still owed on this advance: opens Paid back. */
+  payBack?: unknown[];
   link?: unknown[];
 }
 
@@ -63,6 +65,9 @@ interface Row {
               <strong>{{ r.side }}</strong>
             </div>
             <small>{{ r.sub }}</small>
+            @if (r.payBack) {
+              <a class="btn small" [routerLink]="r.payBack">{{ 'pb.btn' | t }}</a>
+            }
             @if (r.voidTarget && !r.voided) {
               @if (voiding() === r.id) {
                 <div class="add-row">
@@ -224,7 +229,7 @@ export class ListPage {
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
           .map((a) => {
             const b = bal.get(a.id);
-            const status = b?.overdue ? t('list.overdue', { days: b.daysLate }) : t(`list.adv_${a.status}` as Key);
+            const status = b?.overdue ? t('list.overdue', { days: b.daysLate }) : b && b.balanceCents <= 0 ? t('pb.all_paid') : t(`list.adv_${a.status}` as Key);
             const repaid = live(s.advance_repayment).some((r) => r.advanceId === a.id);
             return {
               id: a.id,
@@ -234,6 +239,7 @@ export class ListPage {
               voided: !!a.voidedAt,
               voidTarget: !repaid && this.canVoid(a.requestedBy, a.createdAt) ? 'advance' : undefined,
               link: a.status === 'active' ? ['/receipt', 'advance', a.id] : undefined,
+              payBack: b && b.balanceCents > 0 && !a.voidedAt ? ['/paid-back', a.id] : undefined,
             };
           });
       }

@@ -28,6 +28,7 @@ export function crumbsFor(path: string): Crumb[] {
   if (FROM_HOME.has(first)) return [HOME];
   if (FROM_MORE.has(first)) return [HOME, MORE];
   if (first === 'farmer') return [HOME, MORE, { link: '/farmers', key: 'more.farmers' }];
+  if (first === 'paid-back') return [HOME, MORE, { link: '/list/advances', key: 'list.advances' }];
   if (first === 'delivery') return [HOME, MORE, { link: '/list/deliveries', key: 'list.deliveries' }];
   return [];
 }
