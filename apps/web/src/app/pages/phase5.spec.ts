@@ -92,7 +92,7 @@ describe('phase 5: share and Bluetooth printer', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toContain('Copra bought (weighed): 1,000 kg');
+    expect(sent[0]).toContain('Copra bought (weighed): 1 t');
     expect(sent[0]).toMatch(/! .+ ₱7,500\.00 \(Mang Ramon\)/);
     expect(el.textContent).toContain('Sent to the share screen.');
   });

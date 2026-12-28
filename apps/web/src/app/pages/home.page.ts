@@ -3,7 +3,7 @@ import { RouterLink } from '@angular/router';
 import { alerts, bigNumbers, buyPriceAt, holderBalance, live, manilaDate, runChecks, stockSummary, type AlertKind } from '@copra/core';
 import { BooksService } from '../core/books.service';
 import type { Key } from '../core/dict';
-import { dateTime, kg, perKg, pesos } from '../core/format';
+import { dateTime, kg, perKg, pesos, weight } from '../core/format';
 import { I18n, TPipe } from '../core/i18n';
 import { SessionService } from '../core/session.service';
 import { nameOf } from '../core/names';
@@ -97,7 +97,7 @@ export class HomePage {
       const overdue = alerts(s, now, me ? { id: me.id, role: me.role } : undefined).some((a) => a.kind === 'advance_overdue');
       return [
         { label: 'home.cash', value: pesos(n.cashCents), link: '/list/cash', tone: n.cashCents < 0 ? 'bad' : undefined },
-        { label: 'home.stock', value: kg(n.stockG), link: '/list/stock' },
+        { label: 'home.stock', value: weight(n.stockG), link: '/list/stock' },
         { label: 'home.advances', value: pesos(n.advancesOwedCents), link: '/list/advances', tone: overdue ? 'warn' : undefined },
         { label: 'home.profit', value: pesos(n.profitThisMonthCents), link: '/list/profit', tone: signTone(n.profitThisMonthCents) },
       ];
@@ -111,8 +111,8 @@ export class HomePage {
     const myCash = holderBalance(s.money_entry, me?.id ?? '');
     return [
       { label: 'home.my_cash', value: pesos(myCash), link: '/list/cash', tone: myCash < 0 ? 'bad' : undefined },
-      { label: 'home.stock', value: kg(stockSummary(s).onHandG), link: '/list/stock' },
-      { label: 'home.bought_today', value: kg(boughtToday), link: '/list/purchases' },
+      { label: 'home.stock', value: weight(stockSummary(s).onHandG), link: '/list/stock' },
+      { label: 'home.bought_today', value: weight(boughtToday), link: '/list/purchases' },
       { label: 'home.price', value: price ? perKg(price.centsPerKg) : '—', link: '/price' },
     ];
   });

@@ -2,7 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { amountFor, deductionGrams, kgToG, live, moistureDeduction, pctToTenths, sellPrice, setting, stockSummary, type Delivery } from '@copra/core';
 import { BooksService } from '../core/books.service';
-import { date, kg, manilaDay, perKg, pesos, pct } from '../core/format';
+import { date, kg, manilaDay, perKg, pesos, pct, weight } from '../core/format';
 import { I18n, TPipe } from '../core/i18n';
 import { buyerItems, nameOf } from '../core/names';
 import { SessionService } from '../core/session.service';
@@ -28,10 +28,10 @@ type Mode = 'menu' | 'load' | 'slip' | 'plan';
       } @else {
         @switch (mode()) {
           @case ('menu') {
-            <p class="hint">{{ 'deliver.on_hand' | t: { kg: kg(onHandG()) } }}</p>
+            <p class="hint">{{ 'deliver.on_hand' | t: { kg: weight(onHandG()) } }}</p>
             @for (d of loaded(); track d.id) {
               <button type="button" class="btn big primary" (click)="startSlip(d)">
-                {{ 'deliver.slip_for' | t: { buyer: nameOf(d.buyerId), kg: kg(d.loadedG ?? 0) } }}
+                {{ 'deliver.slip_for' | t: { buyer: nameOf(d.buyerId), kg: weight(d.loadedG ?? 0) } }}
               </button>
             }
             @for (d of planned(); track d.id) {
@@ -113,6 +113,7 @@ export class DeliverPage {
   private session = inject(SessionService);
   private i18n = inject(I18n);
   readonly kg = kg;
+  readonly weight = weight;
   readonly pesos = pesos;
   readonly date = date;
   readonly today = manilaDay();

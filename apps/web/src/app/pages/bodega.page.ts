@@ -1,7 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { countResult, dryingResult, kgToG, live, pctToTenths, stockSummary, weightAfterMoistureChange, type DryingBatch } from '@copra/core';
 import { BooksService } from '../core/books.service';
-import { dateTime, kg, pct } from '../core/format';
+import { dateTime, kg, pct, weight } from '../core/format';
 import { I18n, TPipe } from '../core/i18n';
 import { nameOf } from '../core/names';
 import { SessionService } from '../core/session.service';
@@ -23,7 +23,7 @@ type Mode = 'list' | 'start_kg' | 'start_moisture' | 'start_readback' | 'done_kg
     <main class="page">
       @switch (mode()) {
         @case ('list') {
-          <p class="sentence">{{ 'bod.on_hand' | t: { kg: kg(stock().onHandG), moisture: pct(stock().avgMoistureTenths) } }}</p>
+          <p class="sentence">{{ 'bod.on_hand' | t: { kg: weight(stock().onHandG), moisture: pct(stock().avgMoistureTenths) } }}</p>
 
           @if (active().length) {
             <h2>{{ 'bod.drying_now' | t }}</h2>
@@ -131,6 +131,7 @@ export class BodegaPage {
   readonly session = inject(SessionService);
   private i18n = inject(I18n);
   readonly kg = kg;
+  readonly weight = weight;
   readonly pct = pct;
   readonly dateTime = dateTime;
   readonly kgToG = kgToG;

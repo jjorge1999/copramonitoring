@@ -82,7 +82,7 @@ describe('weekly summary page', () => {
     fixture.detectChanges();
     const text = el.textContent ?? '';
     expect(text).toContain('Copra bought (weighed)');
-    expect(text).toContain('1,000 kg');
+    expect(text).toContain('1 t'); // 1,000 kg shows as tonnes on This week
     expect(text).toContain('₱41,400.00');
     expect(text).toContain('Costs of ₱5,000.00 or more');
     expect(text).toContain('scale repair');

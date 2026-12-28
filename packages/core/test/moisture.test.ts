@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { amountFor, deductionGrams, formatKg, formatPesos, moistureDeduction, weightAfterMoistureChange } from '../src/index';
+import { amountFor, deductionGrams, formatKg, formatPesos, formatWeight, moistureDeduction, weightAfterMoistureChange } from '../src/index';
 
 describe('moisture deduction (PCA AO 02-03)', () => {
   it('has no deduction at the 6% base', () => {
@@ -51,5 +51,17 @@ describe('moisture deduction (PCA AO 02-03)', () => {
     expect(formatPesos(1_854_000)).toBe('₱18,540.00');
     expect(formatPesos(-5)).toBe('-₱0.05');
     expect(formatKg(412_050)).toBe('412.1 kg');
+  });
+});
+
+describe('weights on dashboards and summaries', () => {
+  it('shows kilos under a tonne and tonnes from 1,000 kg up', () => {
+    expect(formatWeight(850_000)).toBe('850 kg');
+    expect(formatWeight(999_900)).toBe('999.9 kg');
+    expect(formatWeight(1_000_000)).toBe('1 t');
+    expect(formatWeight(12_530_000)).toBe('12.53 t');
+    expect(formatWeight(12_534_400)).toBe('12.53 t');
+    expect(formatWeight(1_234_567_000)).toBe('1,234.57 t');
+    expect(formatWeight(-2_500_000)).toBe('-2.5 t');
   });
 });

@@ -4,7 +4,7 @@ import { addDays, handlerCash, manilaDate, manilaMonth, pcaSummary, previousMont
 import { BooksService } from '../core/books.service';
 import { shareText } from '../core/bt-printer';
 import type { Key } from '../core/dict';
-import { date, kg, perKg, pesos, pct } from '../core/format';
+import { date, kg, perKg, pesos, pct, weight } from '../core/format';
 import { I18n, TPipe } from '../core/i18n';
 import { nameOf } from '../core/names';
 import { TONE_MARK, TopBar, signTone, type Tone } from '../ui/ui';
@@ -137,22 +137,22 @@ export class SummaryPage {
     const out = (n: number): Tone | undefined => (n > 0 ? 'bad' : undefined);
     const look = (n: number): Tone | undefined => (n > 0 ? 'warn' : undefined);
     return [
-      { label: 'sum.bought', now: kg(a.boughtG), before: kg(b.boughtG) },
+      { label: 'sum.bought', now: weight(a.boughtG), before: weight(b.boughtG) },
       { label: 'sum.paid_farmers', now: pesos(a.paidFarmersCents), before: pesos(b.paidFarmersCents), tone: out(a.paidFarmersCents) },
       { label: 'sum.cost_kg', now: cost(a.buyCostPerKgCents), before: cost(b.buyCostPerKgCents) },
-      { label: 'sum.loaded', now: `${a.deliveriesLoaded} · ${kg(a.loadedG)}`, before: `${b.deliveriesLoaded} · ${kg(b.loadedG)}` },
+      { label: 'sum.loaded', now: `${a.deliveriesLoaded} · ${weight(a.loadedG)}`, before: `${b.deliveriesLoaded} · ${weight(b.loadedG)}` },
       { label: 'sum.received', now: pesos(a.receivedCents), before: pesos(b.receivedCents), tone: inn(a.receivedCents) },
       { label: 'sum.margin', now: pesos(a.marginCents), before: pesos(b.marginCents), strong: true, tone: signTone(a.marginCents) },
-      { label: 'sum.buyer_short', now: kg(a.buyerShortG), before: kg(b.buyerShortG), tone: look(a.buyerShortG) },
-      { label: 'sum.dried_off', now: kg(a.driedOffG), before: kg(b.driedOffG) },
-      { label: 'sum.count_diff', now: kg(a.countDiffG), before: kg(b.countDiffG), tone: a.countDiffG ? 'warn' : undefined },
+      { label: 'sum.buyer_short', now: weight(a.buyerShortG), before: weight(b.buyerShortG), tone: look(a.buyerShortG) },
+      { label: 'sum.dried_off', now: weight(a.driedOffG), before: weight(b.driedOffG) },
+      { label: 'sum.count_diff', now: weight(a.countDiffG), before: weight(b.countDiffG), tone: a.countDiffG ? 'warn' : undefined },
       { label: 'sum.loader_days', now: `${a.loaderDays} · ${pesos(a.loaderPayEarnedCents)}`, before: `${b.loaderDays} · ${pesos(b.loaderPayEarnedCents)}`, tone: out(a.loaderPayEarnedCents) },
       { label: 'sum.hauling', now: pesos(a.haulingEarnedCents + a.truckingCents), before: pesos(b.haulingEarnedCents + b.truckingCents), tone: out(a.haulingEarnedCents + a.truckingCents) },
       { label: 'sum.adv_given', now: pesos(a.advancesGivenCents), before: pesos(b.advancesGivenCents), tone: out(a.advancesGivenCents) },
       { label: 'sum.adv_repaid', now: pesos(a.advancesRepaidCents), before: pesos(b.advancesRepaidCents), tone: inn(a.advancesRepaidCents) },
       { label: 'sum.interest', now: pesos(a.interestReceivedCents), before: pesos(b.interestReceivedCents), tone: inn(a.interestReceivedCents) },
       { label: 'sum.price_changes', now: String(a.priceChanges), before: String(b.priceChanges) },
-      { label: 'sum.stock_end', now: kg(a.stockEndG), before: kg(b.stockEndG) },
+      { label: 'sum.stock_end', now: weight(a.stockEndG), before: weight(b.stockEndG) },
       { label: 'sum.cash_end', now: pesos(a.cashEndCents), before: pesos(b.cashEndCents), strong: true, tone: a.cashEndCents < 0 ? 'bad' : undefined },
       { label: 'sum.adv_owed', now: `${pesos(a.advancesOwedCents)} · ${this.i18n.t('sum.overdue', { n: a.advancesOverdue })}`, before: '', tone: look(a.advancesOverdue) },
     ];
