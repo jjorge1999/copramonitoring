@@ -14,7 +14,10 @@ function fakeApi() {
     { id: 'u3', name: 'Pinsan', role: 'manager', disabled_at: null as string | null },
   ];
   const records: Record<string, number> = { u1: 9, u2: 4, u3: 0 };
-  const devices = [{ id: 'd2', user_id: 'u2', code: 'D2', name: 'phone', last_seen_at: '2026-12-28', revoked_at: null as string | null }];
+  const devices = [
+    { id: 'd2', user_id: 'u2', code: 'D2', name: 'phone', last_seen_at: '2026-12-28', revoked_at: null as string | null },
+    { id: 'd1', user_id: 'u2', code: 'D1', name: 'old phone', last_seen_at: '2026-12-20', revoked_at: '2026-12-21' as string | null },
+  ];
   const reply = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
   const fetchFn = async (url: string, init: RequestInit) => {
     const path = new URL(url, 'https://x').pathname;
@@ -87,6 +90,22 @@ async function open(opts: { signIn?: boolean } = {}) {
 }
 
 describe('setup: editing and removing people', () => {
+  it('shows signed-in phones first and keeps signed-out phones closed under the person', async () => {
+    const { card } = await open();
+    const c = card('Manager');
+    const open_ = Array.from(c.querySelectorAll(':scope > .device'));
+    expect(open_.length).toBe(1);
+    expect(open_[0]!.textContent).toContain('phone');
+    expect(open_[0]!.querySelector('button')?.textContent?.trim()).toBe('Remove phone');
+    const old = c.querySelector('details.old-devices') as HTMLDetailsElement;
+    expect(old.open).toBe(false);
+    expect(old.querySelector('summary')?.textContent?.trim()).toBe('Signed-out phones (1)');
+    expect(old.textContent).toContain('signed out Dec 21');
+    expect(old.textContent).not.toContain('removed');
+    expect(old.querySelector('button')).toBeNull();
+    expect(card('Nanay').querySelector('details.old-devices')).toBeNull();
+  });
+
   it('renames a person and changes their role', async () => {
     const { api, el, tap, card } = await open();
     await tap('Edit', card('Manager'));

@@ -1482,3 +1482,16 @@ table.sum tr.strong {
   border-color: var(--green);
   box-shadow: inset 4px 0 0 var(--green), var(--shadow);
 }
+
+/* Setup: signed-out phones sit closed under each person. */
+.old-devices {
+  margin-top: var(--s2);
+}
+.old-devices summary {
+  cursor: pointer;
+  min-height: var(--tap);
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+  font-weight: 600;
+}
