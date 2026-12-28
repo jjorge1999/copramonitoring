@@ -4,9 +4,11 @@
  *   POST /api/enroll                 one-time setup code → device token
  *   GET  /api/state                  the whole book for the app (device token)
  *   POST /api/commands               entries from the app's outbox (device token)
- *   /api/admin/...                   Jomz's setup screen (X-Admin-Key)
+ *   /api/admin/...                   Jomz's setup screen (X-Admin-Key): people, phones,
+ *                                    edit a person, remove a person (kept for past records
+ *                                    when they have any), bring a removed person back
  */
-import { applyChanges, applyCommand, COMMAND_TYPES, type Actor, type Change, type CommandEnvelope, type Role, type State } from '@copra/core';
+import { applyChanges, applyCommand, COLUMNS, COMMAND_TYPES, toSnake, type Actor, type Change, type CommandEnvelope, type Role, type State } from '@copra/core';
 import { auditFor, changeStatement, loadState, stateFor } from './db.ts';
 import { canonicalJson, randomDigits, randomToken, sameText, sha256Hex } from './crypto.ts';
 
@@ -242,6 +244,91 @@ async function postCommands(env: Env, req: Request): Promise<Response> {
   return json({ results, serverTime: new Date().toISOString() });
 }
 
+// ---- people (admin) --------------------------------------------------------
+
+interface UserRow {
+  id: string;
+  name: string;
+  role: Role;
+  disabled_at: string | null;
+}
+
+async function adminUser(env: Env, id: string): Promise<UserRow> {
+  const u = await env.DB.prepare('SELECT id, name, role, disabled_at FROM app_user WHERE id = ?').bind(id).first<UserRow>();
+  if (!u) throw new HttpError(404, 'not_found');
+  return u;
+}
+
+/**
+ * Columns that can hold a person's id: who made, paid, approved, signed or
+ * holds something. Worked out from the synced schema, so new tables are
+ * covered without a change here. PINs are a person's own setup, not a record.
+ */
+const PERSON_COLUMNS: [string, string[]][] = (Object.entries(COLUMNS) as [string, readonly string[]][])
+  .filter(([t]) => t !== 'app_user' && t !== 'pin')
+  .map(([t, cols]): [string, string[]] => [t, cols.filter((c) => /(By|Id|Holder)$/.test(c)).map(toSnake)])
+  .filter(([, cols]) => cols.length > 0)
+  .concat([
+    ['command_log', ['user_id']],
+    ['audit_log', ['user_id']],
+  ]);
+
+/** How many entries, logs or other people's records name this person. */
+async function recordCount(env: Env, userId: string): Promise<number> {
+  const stmts = PERSON_COLUMNS.map(([t, cols]) =>
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE ${cols.map((c) => `${c} = ?`).join(' OR ')}`).bind(...cols.map(() => userId)),
+  );
+  const results = await env.DB.batch(stmts);
+  return results.reduce((sum, r) => sum + Number((r.results[0] as { n: number } | undefined)?.n ?? 0), 0);
+}
+
+async function activeOwners(env: Env): Promise<number> {
+  const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM app_user WHERE role = 'owner' AND disabled_at IS NULL").first<{ n: number }>();
+  return r?.n ?? 0;
+}
+
+/** Change a person's name, or move them between owner and manager. The site tablet keeps its role. */
+async function editUser(env: Env, id: string, b: Record<string, unknown>) {
+  const user = await adminUser(env, id);
+  const name = b['name'] === undefined ? user.name : typeof b['name'] === 'string' ? b['name'].trim().slice(0, 60) : '';
+  const role = b['role'] === undefined ? user.role : b['role'];
+  if (!name) throw new HttpError(400, 'bad_input');
+  if (role !== user.role) {
+    if ((role !== 'owner' && role !== 'manager') || user.role === 'site') throw new HttpError(400, 'bad_input');
+    if (user.role === 'owner' && !user.disabled_at && (await activeOwners(env)) <= 1) throw new HttpError(409, 'last_owner');
+  }
+  await env.DB.prepare('UPDATE app_user SET name = ?, role = ? WHERE id = ?').bind(name, role, id).run();
+  return { id, name, role };
+}
+
+/**
+ * Remove a person. Someone with no records at all is deleted outright, with
+ * their phones and setup codes. Anyone else is kept for the books (past
+ * entries, cash and advances still name them) but taken off every list:
+ * they can no longer sign in, their phones stop working and setup codes for
+ * them no longer work. The last owner cannot be removed.
+ */
+async function removeUser(env: Env, id: string, now: string): Promise<{ removed: 'deleted' | 'kept_for_records'; records: number }> {
+  const user = await adminUser(env, id);
+  if (user.role === 'owner' && !user.disabled_at && (await activeOwners(env)) <= 1) throw new HttpError(409, 'last_owner');
+  const records = await recordCount(env, id);
+  if (records === 0) {
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM pin WHERE id = ? AND kind = 'staff'").bind(id),
+      env.DB.prepare('DELETE FROM enroll_code WHERE user_id = ?').bind(id),
+      env.DB.prepare('DELETE FROM device WHERE user_id = ?').bind(id),
+      env.DB.prepare('DELETE FROM app_user WHERE id = ?').bind(id),
+    ]);
+    return { removed: 'deleted', records };
+  }
+  await env.DB.batch([
+    env.DB.prepare('UPDATE app_user SET disabled_at = COALESCE(disabled_at, ?) WHERE id = ?').bind(now, id),
+    env.DB.prepare('UPDATE device SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').bind(now, id),
+    env.DB.prepare('UPDATE enroll_code SET used_at = ? WHERE user_id = ? AND used_at IS NULL').bind(now, id),
+  ]);
+  return { removed: 'kept_for_records', records };
+}
+
 // ---- admin routes (Jomz) -------------------------------------------------
 
 async function adminRoute(env: Env, req: Request, path: string): Promise<Response> {
@@ -275,9 +362,16 @@ async function adminRoute(env: Env, req: Request, path: string): Promise<Respons
     await env.DB.prepare('UPDATE device SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL').bind(now, m[1]).run();
     return json({ ok: true });
   }
-  m = /^\/api\/admin\/users\/([A-Za-z0-9-]{1,64})\/disable$/.exec(path);
-  if (req.method === 'POST' && m) {
-    await env.DB.prepare('UPDATE app_user SET disabled_at = ? WHERE id = ? AND disabled_at IS NULL').bind(now, m[1]).run();
+  m = /^\/api\/admin\/users\/([A-Za-z0-9-]{1,64})(?:\/(records|remove|restore|disable))?$/.exec(path);
+  if (req.method === 'GET' && m && m[2] === 'records') {
+    const user = await adminUser(env, m[1]!);
+    return json({ id: user.id, records: await recordCount(env, user.id) });
+  }
+  if (req.method === 'POST' && m && !m[2]) return json(await editUser(env, m[1]!, await body(req)));
+  if (req.method === 'POST' && m && (m[2] === 'remove' || m[2] === 'disable')) return json(await removeUser(env, m[1]!, now));
+  if (req.method === 'POST' && m && m[2] === 'restore') {
+    const user = await adminUser(env, m[1]!);
+    await env.DB.prepare('UPDATE app_user SET disabled_at = NULL WHERE id = ?').bind(user.id).run();
     return json({ ok: true });
   }
   throw new HttpError(404, 'not_found');
