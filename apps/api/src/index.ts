@@ -281,6 +281,14 @@ async function postCommands(env: Env, req: Request): Promise<Response> {
         );
       }
     }
+    // An erased entry leaves no copy behind: its old audit lines go, and the command
+    // that made it keeps its id (so a resend is still known) but not what it held.
+    for (const ch of res.changes) {
+      if (ch.op !== 'delete') continue;
+      const recordId = String(ch.row['id']);
+      statements.push(env.DB.prepare('DELETE FROM audit_log WHERE record_id = ?').bind(recordId));
+      statements.push(env.DB.prepare("UPDATE command_log SET payload = '{}' WHERE id = ?").bind(recordId.split(':')[0]!));
+    }
     try {
       await env.DB.batch(statements); // all or nothing
     } catch (e) {

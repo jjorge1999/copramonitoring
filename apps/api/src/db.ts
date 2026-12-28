@@ -28,7 +28,7 @@ export async function loadState(db: D1Database): Promise<State> {
  */
 export function stateFor(state: State, role: Role): State {
   if (role !== 'site') {
-    return { ...state, pin: state.pin.filter((p) => p.kind === 'staff').map((p) => ({ ...p, salt: '', hash: '' })) };
+    return { ...state, deletion_log: role === 'owner' ? state.deletion_log : [], pin: state.pin.filter((p) => p.kind === 'staff').map((p) => ({ ...p, salt: '', hash: '' })) };
   }
   const loaders = new Set(state.worker.filter((w) => w.kind === 'loader').map((w) => w.id));
   const advances = live(state.advance)
@@ -68,6 +68,9 @@ export function changeStatement(db: D1Database, ch: Change): D1PreparedStatement
   const allowed = new Set(COLUMNS[ch.table]);
   const key = keyOf(ch.table);
   const fields = Object.keys(ch.row).filter((f) => allowed.has(f));
+  if (ch.op === 'delete') {
+    return db.prepare(`DELETE FROM ${ch.table} WHERE ${key} = ?`).bind(value(ch.row[key]));
+  }
   if (ch.op === 'insert' || ch.table === 'setting') {
     const cols = fields.map(toSnake);
     const conflict =

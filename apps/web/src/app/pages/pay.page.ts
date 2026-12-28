@@ -1,5 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { addDays, live, manilaDate, paySheet, payWeekOf, suggestedExtra, type PaySheetRow, type WorkDay } from '@copra/core';
+import { addDays, live, manilaDate, paySheet, payWeekOf, suggestedExtra, type PayAdjustment, type PaySheetRow, type WorkDay } from '@copra/core';
+import { nameOf } from '../core/names';
 import { BooksService } from '../core/books.service';
 import { date, kg, pesos } from '../core/format';
 import { I18n, TPipe } from '../core/i18n';
@@ -19,9 +20,26 @@ import { rateText } from '../core/pay-text';
   selector: 'app-pay',
   imports: [TPipe, TopBar, ReadBack, NumberInput],
   template: `
-    <app-top [title]="'more.pay' | t" [back]="paying() || extraFor() ? backFn : null" />
+    <app-top [title]="'more.pay' | t" [back]="paying() || extraFor() || dropping() ? backFn : null" />
     <main class="page wide">
-      @if (extraFor(); as x) {
+      @if (dropping(); as a) {
+        <!-- Owners delete an extra pay for good, with a reason kept in the deletion log. -->
+        <label class="q">
+          <span class="q-text">{{ 'del.why' | t }}</span>
+          <input class="search" [value]="dropWhy()" (input)="dropWhy.set($any($event.target).value)" maxlength="200" />
+        </label>
+        <app-readback
+          [sentence]="'del.extra_sentence' | t: { name: nameOf(a.workerId), amount: pesos(a.amountCents), date: date(a.date) }"
+          [lines]="[{ label: ('pay.extra_l_reason' | t), value: a.reason }]"
+          [warnings]="[('del.no_undo' | t)]"
+          [yesLabel]="'del.yes' | t"
+          [error]="dropWhy().trim() ? error() : ('del.need_why' | t)"
+          [busy]="busy()"
+          [blocked]="!dropWhy().trim()"
+          (yes)="dropExtra()"
+          (no)="dropping.set(null)"
+        />
+      } @else if (extraFor(); as x) {
         @switch (extraStep()) {
           @case ('day') {
             <p class="q-text">{{ 'pay.extra_day_q' | t }}</p>
@@ -82,6 +100,14 @@ import { rateText } from '../core/pay-text';
               @for (pe of pendingExtras(r.worker.id); track pe.id) {
                 <p class="warn">{{ 'pay.extra_pending' | t: { amount: pesos(pe.amountCents), date: date(pe.date) } }}</p>
               }
+              @if (session.isOwner()) {
+                @for (ex of weekExtras(r.worker.id); track ex.id) {
+                  <div class="pair">
+                    <small class="hint">{{ 'pay.extra_row' | t: { amount: pesos(ex.amountCents), date: date(ex.date) } }}</small>
+                    <button type="button" class="btn small" (click)="startDrop(ex)">{{ 'del.extra_btn' | t }}</button>
+                  </div>
+                }
+              }
             } @else {
               <p>{{ 'pay.haul_line' | t: { kg: kg(r.hauledG), n: r.pickups, amount: pesos(r.earnedCents) } }}</p>
             }
@@ -132,7 +158,38 @@ export class PayPage {
   readonly backFn = () => {
     this.paying.set(null);
     this.extraFor.set(null);
+    this.dropping.set(null);
   };
+
+  // ---- owners delete an extra pay ----
+  readonly dropping = signal<PayAdjustment | null>(null);
+  readonly dropWhy = signal('');
+
+  weekExtras(workerId: string) {
+    const w = this.week();
+    return live(this.books.state().pay_adjustment).filter((a) => a.workerId === workerId && a.status !== 'declined' && a.date >= w.start && a.date <= w.end);
+  }
+
+  nameOf(id: string) {
+    return nameOf(this.books.state(), id);
+  }
+
+  startDrop(a: PayAdjustment) {
+    this.error.set('');
+    this.dropWhy.set('');
+    this.dropping.set(a);
+  }
+
+  async dropExtra() {
+    const a = this.dropping();
+    const why = this.dropWhy().trim();
+    if (!a || !why || this.busy()) return;
+    this.busy.set(true);
+    const res = await this.books.submit('erase', { target: 'pay_adjustment', targetId: a.id, reason: why });
+    this.busy.set(false);
+    if (!res.ok) return this.error.set(this.i18n.t(errorKey(res.error)));
+    this.dropping.set(null);
+  }
   readonly session = inject(SessionService);
   readonly canExtra = computed(() => this.session.isOwner() || this.session.me()?.role === 'manager');
 

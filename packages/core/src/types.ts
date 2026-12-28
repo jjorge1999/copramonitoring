@@ -503,6 +503,26 @@ export interface ShareChoice {
   decidedAt: string;
 }
 
+/**
+ * What an owner erased, kept after the entry itself is gone (Jomz: "Deletions
+ * should be logged" with a reason). Only owners see it.
+ */
+export interface DeletionLog {
+  id: string;
+  /** The table the entry was in (purchase, delivery, money_entry, advance, payslip, pay_adjustment). */
+  tableName: string;
+  /** For a cash line its category, else the table name again: picks the label. */
+  kind: string;
+  /** Ticket, names and amounts, in a few words, so the log says what it was. */
+  summary: string;
+  amountCents: number | null;
+  /** When the entry was made. */
+  entryAt: string;
+  reason: string;
+  deletedBy: string;
+  deletedAt: string;
+}
+
 export interface State {
   app_user: AppUser[];
   farmer: Farmer[];
@@ -529,6 +549,7 @@ export interface State {
   shareholder: Shareholder[];
   share_rule: ShareRule[];
   share_choice: ShareChoice[];
+  deletion_log: DeletionLog[];
 }
 
 export type TableName = keyof State;
@@ -561,6 +582,7 @@ export function emptyState(): State {
     shareholder: [],
     share_rule: [],
     share_choice: [],
+    deletion_log: [],
   };
 }
 

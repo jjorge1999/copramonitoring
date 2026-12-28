@@ -221,7 +221,7 @@ export interface ReadLine {
       <p class="q-text">{{ question() || ('common.is_right' | t) }}</p>
       <div class="yes-no">
         <button type="button" class="btn no" (click)="no.emit()">{{ 'common.no' | t }}</button>
-        <button type="button" class="btn yes" [disabled]="busy()" (click)="yes.emit()">{{ yesLabel() || ('common.yes' | t) }}</button>
+        <button type="button" class="btn yes" [disabled]="busy() || blocked()" (click)="yes.emit()">{{ yesLabel() || ('common.yes' | t) }}</button>
       </div>
     </section>
   `,
@@ -234,6 +234,8 @@ export class ReadBack {
   question = input('');
   yesLabel = input('');
   busy = input(false);
+  /** Yes stays off until something above it is filled in, like a reason. */
+  blocked = input(false);
   yes = output<void>();
   no = output<void>();
 }
