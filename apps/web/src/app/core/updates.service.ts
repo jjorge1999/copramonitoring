@@ -3,9 +3,13 @@ import { NavigationEnd, Router } from '@angular/router';
 import { SwUpdate, type VersionEvent } from '@angular/service-worker';
 
 /** Screens where nothing is being typed, so a reload loses nothing. */
-const SAFE_PATHS = ['/', '/lock', '/more'];
-/** Never reload here: setting up a phone is in progress. */
-const NEVER_PATHS = ['/welcome'];
+const SAFE_PATHS = ['/', '/more'];
+/**
+ * Never reload here: a phone is being set up, or someone is typing their PIN.
+ * A reload on the PIN screen threw away the PIN being typed, so it had to be
+ * typed twice. The update goes in right after, on the home screen.
+ */
+const NEVER_PATHS = ['/welcome', '/lock'];
 /** While the app is starting, a new version is put in at once. */
 const START_WINDOW_MS = 15_000;
 
