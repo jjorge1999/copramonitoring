@@ -3,6 +3,7 @@ import { RouterLink } from '@angular/router';
 import {
   advanceBalances,
   buyingByMode,
+  deliveryLoaderPay,
   cashBook,
   farmerPrices,
   deliveryResult,
@@ -115,6 +116,8 @@ export class ListPage {
         return [
           { label: t('list.bought'), value: kg(st.boughtG), strong: false },
           { label: t('list.delivered'), value: kg(st.deliveredG), strong: false },
+          ...(st.driedG ? [{ label: t('list.dried'), value: kg(st.driedG), strong: false }] : []),
+          ...(st.countedG ? [{ label: t('list.count_diff'), value: kg(st.countedG), strong: false }] : []),
           { label: t('home.stock'), value: kg(st.onHandG), strong: true },
           { label: t('list.avg_cost'), value: perKg(st.avgCentsPerKg), strong: false },
           { label: t('list.stock_value'), value: pesos(st.valueCents), strong: false },
@@ -191,10 +194,11 @@ export class ListPage {
           }));
       case 'deliveries': {
         const st = stockSummary(s);
+        const loaderPay = deliveryLoaderPay(s);
         return [...s.delivery]
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
           .map((d) => {
-            const r = deliveryResult(d, st);
+            const r = deliveryResult(d, st, loaderPay);
             const status = t(`list.status_${d.status}` as Key);
             const parts = [status, d.plannedDate ? date(d.plannedDate) : '', d.loadedAt ? dateTime(d.loadedAt) : ''];
             if (d.status === 'settled') {
@@ -210,6 +214,7 @@ export class ListPage {
               sub: parts.filter(Boolean).join(' · '),
               voided: !!d.voidedAt,
               voidTarget: this.canVoid(d.createdBy, d.createdAt) ? 'delivery' : undefined,
+              link: d.status !== 'planned' ? ['/delivery', d.id] : undefined,
             };
           });
       }
@@ -236,8 +241,8 @@ export class ListPage {
         return live(s.delivery)
           .filter((d) => d.status === 'settled' && d.settledAt && manilaMonth(d.settledAt) === manilaMonth(now))
           .map((d) => {
-            const r = deliveryResult(d, stockSummary(s));
-            return { id: d.id, main: `${d.ticketNo} · ${nameOf(s, d.buyerId)}`, side: pesos(r.marginCents ?? 0), sub: `${dateTime(d.settledAt!)} · ${t('list.received', { amount: pesos(d.receivedCents ?? 0) })}` };
+            const r = deliveryResult(d, stockSummary(s), deliveryLoaderPay(s));
+            return { id: d.id, main: `${d.ticketNo} · ${nameOf(s, d.buyerId)}`, side: pesos(r.marginCents ?? 0), sub: `${dateTime(d.settledAt!)} · ${t('list.received', { amount: pesos(d.receivedCents ?? 0) })}`, link: ['/delivery', d.id] };
           });
       case 'prices':
         return farmerPrices(s, now).map((f) => ({

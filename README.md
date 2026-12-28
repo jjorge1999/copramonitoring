@@ -2,7 +2,7 @@
 
 A simple app for a family copra business: what was bought, what is in the bodega, what was delivered and at what price, and where every peso went. Made for older owners and an older manager: big buttons, one question per screen, a plain read-back before saving, and labels in Filipino, Bisaya and English.
 
-This is **phase 1 (copra and money)** and **phase 2 (advances and loaders)** from the plan doc *Copra monitoring app: research and plan*.
+This is **phase 1 (copra and money)**, **phase 2 (advances and loaders)** and **phase 3 (drying, counts and margin)** from the plan doc *Copra monitoring app: research and plan*.
 
 ## What phase 1 does
 
@@ -27,7 +27,14 @@ This is **phase 1 (copra and money)** and **phase 2 (advances and loaders)** fro
 - **Loaders today** (More → Loaders today): who is in, lunch, breaks and time out; **Add a missed tap** with the reason, and **Mark a tap as a mistake**. Days without a time out show as an alert. Days already paid cannot be changed.
 - **Weekly pay sheet** (More → Weekly pay sheet): loaders are paid days × the daily rate they had accepted before each time in; haulers ₱0.20 per kilo (or their accepted rate) on the pickups they hauled that week. Advances repaid from pay (with interest) are taken off. One tap and a read-back pays a person and records the cash out, the payslip and the advance repayment. A week can be paid in parts, and nothing is paid twice. The owners pick the first day of the pay week in Settings (Monday by default).
 
-Not yet (per the plan): lots and drying batches, stock counts, margin per delivery with loader pay, receipt photos (R2), loader photos on the tablet, push or text alerts.
+## What phase 3 adds
+
+- **Bodega** (More → Bodega): copra on hand with its average moisture. **Start drying** asks only the kilos (the moisture going in is filled in from the bodega average); **Done drying** asks the kilos out and the moisture now (6% filled in). The weight that dried off leaves the stock and the cost stays, so each kilo left costs a little more. The app shows what drying explains (the dry part does not change weight) and the kilos it does not explain.
+- **Count the copra**: one number. The app keeps what the records said at that moment and shows the difference; owners get an alert and can **Use this count**, which sets the stock to what was counted from that moment.
+- **Margin per delivery** (tap a delivery in the list): our kilos against the buyer's, what moisture explains, money received, copra cost, trucking, and the loaders who loaded that truck. Each loader's day pay is shared across the trucks they marked done on the tablet that day. The health indicators use this margin too.
+- **Farmers and statements** (More → Farmers): each farmer's kilos, amounts, cash paid, advances taken off and still owed (with interest), for this month, last month or all time, printable.
+
+Not yet (per the plan): lots per bodega (waiting on how many bodegas there are), receipt photos (R2), loader photos on the tablet, weekly owners' summary and other phase 4 reports, push or text alerts.
 
 ## Layout
 

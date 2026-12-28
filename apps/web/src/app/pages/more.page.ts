@@ -16,6 +16,8 @@ import { TopBar } from '../ui/ui';
       }
       <a class="btn big" routerLink="/price">{{ 'more.price' | t }}</a>
       <a class="btn big" routerLink="/count">{{ 'more.count' | t }}</a>
+      <a class="btn big" routerLink="/bodega">{{ 'more.bodega' | t }}</a>
+      <a class="btn big" routerLink="/farmers">{{ 'more.farmers' | t }}</a>
       <a class="btn big" routerLink="/loaders">{{ 'more.loaders' | t }}</a>
       <a class="btn big" routerLink="/pay">{{ 'more.pay' | t }}</a>
       <a class="btn big" routerLink="/workers">{{ 'more.workers' | t }}</a>
