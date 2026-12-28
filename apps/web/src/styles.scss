@@ -589,9 +589,9 @@ dl {
 }
 .tiles {
   display: grid;
-  /* As many cards as fit: two on a phone, three or four on an iPad or a computer.
+  /* Two cards a row on a phone, three or four on an iPad or a computer (below).
      A long number never widens its column; it shrinks to fit instead. */
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-auto-flow: row dense;
   gap: var(--s3);
 }
