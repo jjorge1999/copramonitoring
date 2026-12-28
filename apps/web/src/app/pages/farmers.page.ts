@@ -1,6 +1,6 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { farmerRemoveBlock, farmerStatement, manilaDate, manilaMonth, previousMonth } from '@copra/core';
+import { farmerRemoveBlock, farmerStatement, manilaDate, manilaMonth, previousMonth, type RemoveBlock } from '@copra/core';
 import { BooksService } from '../core/books.service';
 import { date, kg, pesos } from '../core/format';
 import { I18n, TPipe } from '../core/i18n';
@@ -75,7 +75,13 @@ export class FarmersPage {
   template: `
     <app-top [title]="'farm.statement' | t: { name: name() }" />
     <main class="page">
-      @if (confirming()) {
+      @if (confirming() && block()) {
+        <section class="card blocked">
+          <p class="sentence">{{ 'people.cant_remove' | t: { name: name() } }}</p>
+          <p>{{ blockText() }}</p>
+          <button type="button" class="btn big" (click)="confirming.set(false)">{{ 'common.back' | t }}</button>
+        </section>
+      } @else if (confirming()) {
         <app-readback
           [sentence]="'people.remove_farmer' | t: { name: name() }"
           [error]="error()"
@@ -156,6 +162,9 @@ export class FarmerPage {
   readonly confirming = signal(false);
   readonly busy = signal(false);
   readonly error = signal('');
+  /** Why this farmer can't be removed yet, or null when they can. */
+  readonly block = signal<RemoveBlock | null>(null);
+  readonly blockText = computed(() => (this.block() ? this.i18n.t(errorKey(this.block()!)) : ''));
 
   readonly name = computed(() => nameOf(this.books.state(), this.id()));
   readonly farmer = computed(() => this.books.state().farmer.find((f) => f.id === this.id()) ?? null);
@@ -163,8 +172,8 @@ export class FarmerPage {
 
   startRemove() {
     // Say up front when the farmer can't be removed yet, and why.
-    const block = farmerRemoveBlock(this.books.state(), this.id(), new Date().toISOString());
-    this.error.set(block ? this.i18n.t(errorKey(block)) : '');
+    this.block.set(farmerRemoveBlock(this.books.state(), this.id(), new Date().toISOString()));
+    this.error.set('');
     this.confirming.set(true);
   }
 
