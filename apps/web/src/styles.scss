@@ -1222,6 +1222,13 @@ td[class*='tone-'] {
 .tablet .manager-link {
   margin-top: var(--s6);
 }
+.tablet .signout-link {
+  margin-top: var(--s3);
+}
+.tablet .signout-hint {
+  margin: var(--s1) 0 0;
+  text-align: center;
+}
 
 /* ---- weekly summary: this week beside the week before -------------------- */
 

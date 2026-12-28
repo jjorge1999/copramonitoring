@@ -3,6 +3,7 @@
 The newest changes first, in plain words.
 
 ## December 28, evening
+- **Tablet sign-out is easier to find.** On the tablet's first screen, under Manager, tap **Sign out of this tablet**, pick your name and type your tablet PIN.
 - **Update now.** In More, then Settings, the App version card shows which version your phone has. Tap **Update now** to get the newest one straight away.
 - **Android app.** In More there is now an Android app card on every phone. It's for Android phones only; on an iPhone or iPad, keep using Copra from the home screen.
 - **Where the money comes from.** Buying copra isn't a loss: it waits in the bodega until a buyer pays for the truck, and that payment is your income. The home screen now shows this month's money in, money out and profit side by side. **Deliver** is now **Sell to buyer**, and when the buyer pays you tap **Buyer paid? Enter the payment**.
