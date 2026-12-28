@@ -1,0 +1,46 @@
+import { inject } from '@angular/core';
+import { Router, type CanActivateFn, type Routes } from '@angular/router';
+import { SessionService } from './core/session.service';
+
+/** Set up and unlocked, or sent to the right first step. */
+const signedIn: CanActivateFn = () => {
+  const s = inject(SessionService);
+  const router = inject(Router);
+  if (!s.device() || !s.hasPin()) return router.parseUrl('/welcome');
+  if (!s.unlocked()) return router.parseUrl('/lock');
+  return true;
+};
+
+const ownerOnly: CanActivateFn = () => {
+  const s = inject(SessionService);
+  return s.isOwner() ? true : inject(Router).parseUrl('/');
+};
+
+export const routes: Routes = [
+  { path: 'welcome', loadComponent: () => import('./pages/welcome.page').then((m) => m.WelcomePage) },
+  { path: 'lock', loadComponent: () => import('./pages/lock.page').then((m) => m.LockPage) },
+  { path: 'setup', loadComponent: () => import('./pages/setup.page').then((m) => m.SetupPage) },
+  {
+    path: '',
+    canActivate: [signedIn],
+    children: [
+      { path: '', loadComponent: () => import('./pages/home.page').then((m) => m.HomePage) },
+      { path: 'buy', loadComponent: () => import('./pages/buy.page').then((m) => m.BuyPage) },
+      { path: 'deliver', loadComponent: () => import('./pages/deliver.page').then((m) => m.DeliverPage) },
+      { path: 'cash-out', loadComponent: () => import('./pages/cash-out.page').then((m) => m.CashOutPage) },
+      { path: 'advance', loadComponent: () => import('./pages/advance.page').then((m) => m.AdvancePage) },
+      { path: 'advance/:id/sign', canActivate: [ownerOnly], loadComponent: () => import('./pages/sign.page').then((m) => m.SignPage) },
+      { path: 'approvals', canActivate: [ownerOnly], loadComponent: () => import('./pages/approvals.page').then((m) => m.ApprovalsPage) },
+      { path: 'more', loadComponent: () => import('./pages/more.page').then((m) => m.MorePage) },
+      { path: 'price', loadComponent: () => import('./pages/price.page').then((m) => m.PricePage) },
+      { path: 'capital', canActivate: [ownerOnly], loadComponent: () => import('./pages/capital.page').then((m) => m.CapitalPage) },
+      { path: 'count', loadComponent: () => import('./pages/count.page').then((m) => m.CountPage) },
+      { path: 'workers', loadComponent: () => import('./pages/workers.page').then((m) => m.WorkersPage) },
+      { path: 'list/:kind', loadComponent: () => import('./pages/list.page').then((m) => m.ListPage) },
+      { path: 'checks', loadComponent: () => import('./pages/checks.page').then((m) => m.ChecksPage) },
+      { path: 'settings', loadComponent: () => import('./pages/settings.page').then((m) => m.SettingsPage) },
+      { path: 'receipt/:kind/:id', loadComponent: () => import('./pages/receipt.page').then((m) => m.ReceiptPage) },
+    ],
+  },
+  { path: '**', redirectTo: '' },
+];

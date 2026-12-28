@@ -1,0 +1,23 @@
+{
+  "name": "copramonitoring",
+  "private": true,
+  "description": "Copra buying and selling monitor: stock, deliveries, prices, money and advances for a family copra business.",
+  "workspaces": [
+    "packages/core",
+    "apps/api",
+    "apps/web"
+  ],
+  "scripts": {
+    "test": "npm run test -w @copra/core && npm run test -w @copra/api && npm run test -w web",
+    "test:core": "npm run test -w @copra/core",
+    "test:api": "npm run test -w @copra/api",
+    "test:web": "npm run test -w web",
+    "typecheck": "npm run typecheck -w @copra/core && npm run typecheck -w @copra/api",
+    "build:web": "npm run build -w web",
+    "dev:api": "npm run dev -w @copra/api",
+    "dev:web": "npm run start -w web"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

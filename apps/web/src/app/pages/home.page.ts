@@ -1,0 +1,125 @@
+import { Component, computed, inject } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { alerts, bigNumbers, buyPriceAt, holderBalance, live, manilaDate, runChecks, stockSummary, type AlertKind } from '@copra/core';
+import { BooksService } from '../core/books.service';
+import type { Key } from '../core/dict';
+import { dateTime, kg, perKg, pesos } from '../core/format';
+import { I18n, TPipe } from '../core/i18n';
+import { SessionService } from '../core/session.service';
+
+interface Tile {
+  label: Key;
+  value: string;
+  link: string;
+  tone?: 'bad';
+}
+
+const ALERT_LINK: Record<AlertKind, string> = {
+  truckload_ready: '/deliver',
+  request_pending: '/approvals',
+  rate_to_accept: '/workers',
+  advance_overdue: '/list/advances',
+  cash_count_off: '/list/cash',
+  check_failed: '/checks',
+  price_not_set: '/price',
+  delivery_to_settle: '/deliver',
+};
+
+@Component({
+  selector: 'app-home',
+  imports: [TPipe, RouterLink],
+  template: `
+    <main class="page home">
+      <p class="who">
+        {{ session.me()?.name }} ·
+        @if (books.outbox().length) {
+          <span class="pending">{{ 'home.pending' | t: { n: books.outbox().length } }}</span>
+        } @else if (books.lastSync()) {
+          <span>{{ 'home.updated' | t: { time: lastSync() } }}</span>
+        }
+        @if (!books.online()) {
+          <span class="offline">{{ 'home.offline' | t }}</span>
+        }
+      </p>
+
+      <section class="tiles">
+        @for (tile of tiles(); track tile.label) {
+          <a class="tile" [class.bad]="tile.tone === 'bad'" [routerLink]="tile.link">
+            <span class="tile-value">{{ tile.value }}</span>
+            <span class="tile-label">{{ tile.label | t }}</span>
+          </a>
+        }
+      </section>
+
+      @for (a of alertList(); track a.kind) {
+        <a class="alert" [routerLink]="a.link">{{ a.text }}</a>
+      }
+      @if (books.problems().length) {
+        <a class="alert bad" routerLink="/checks">{{ 'home.problems' | t: { n: books.problems().length } }}</a>
+      }
+
+      <nav class="actions">
+        <a class="action buy" routerLink="/buy">{{ 'home.buy' | t }}</a>
+        <a class="action deliver" routerLink="/deliver">{{ 'home.deliver' | t }}</a>
+        <a class="action cash" routerLink="/cash-out">{{ 'home.cash_out' | t }}</a>
+        <a class="action advance" routerLink="/advance">{{ 'home.advance' | t }}</a>
+      </nav>
+
+      <a class="check-line" [class.bad]="!checksOk()" routerLink="/checks">{{ (checksOk() ? 'home.checks_ok' : 'home.checks_bad') | t }}</a>
+      <a class="btn big" routerLink="/more">{{ 'home.more' | t }}</a>
+    </main>
+  `,
+})
+export class HomePage {
+  readonly books = inject(BooksService);
+  readonly session = inject(SessionService);
+  private i18n = inject(I18n);
+
+  readonly lastSync = computed(() => (this.books.lastSync() ? dateTime(this.books.lastSync()!) : ''));
+
+  readonly tiles = computed<Tile[]>(() => {
+    const s = this.books.state();
+    const now = new Date().toISOString();
+    const me = this.session.me();
+    if (this.session.isOwner()) {
+      const n = bigNumbers(s, now);
+      return [
+        { label: 'home.cash', value: pesos(n.cashCents), link: '/list/cash', tone: n.cashCents < 0 ? 'bad' : undefined },
+        { label: 'home.stock', value: kg(n.stockG), link: '/list/stock' },
+        { label: 'home.advances', value: pesos(n.advancesOwedCents), link: '/list/advances' },
+        { label: 'home.profit', value: pesos(n.profitThisMonthCents), link: '/list/profit', tone: n.profitThisMonthCents < 0 ? 'bad' : undefined },
+      ];
+    }
+    // The manager sees their own cash, the stock, today's buying and the price.
+    const today = manilaDate(now);
+    const boughtToday = live(s.purchase)
+      .filter((p) => manilaDate(p.createdAt) === today)
+      .reduce((sum, p) => sum + p.grossG, 0);
+    const price = buyPriceAt(s, now);
+    return [
+      { label: 'home.my_cash', value: pesos(holderBalance(s.money_entry, me?.id ?? '')), link: '/list/cash' },
+      { label: 'home.stock', value: kg(stockSummary(s).onHandG), link: '/list/stock' },
+      { label: 'home.bought_today', value: kg(boughtToday), link: '/list/purchases' },
+      { label: 'home.price', value: price ? perKg(price.centsPerKg) : '—', link: '/price' },
+    ];
+  });
+
+  readonly alertList = computed(() => {
+    const s = this.books.state();
+    const me = this.session.me();
+    const list = alerts(s, new Date().toISOString(), me ? { id: me.id, role: me.role } : undefined);
+    const byKind = new Map<AlertKind, (typeof list)[number][]>();
+    for (const a of list) byKind.set(a.kind, [...(byKind.get(a.kind) ?? []), a]);
+    return [...byKind.entries()].map(([kind, items]) => ({
+      kind,
+      link: ALERT_LINK[kind],
+      text: this.i18n.t(`alert.${kind}` as Key, {
+        n: items.length,
+        kg: items[0]?.amount != null ? kg(items[0].amount) : '',
+        amount: items[0]?.amount != null ? pesos(items[0].amount) : '',
+      }),
+    }));
+  });
+
+  readonly checksOk = computed(() => runChecks(this.books.state(), new Date().toISOString()).every((c) => c.ok || c.level === 'warn'));
+}
