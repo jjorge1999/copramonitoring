@@ -106,11 +106,11 @@ describe('owners delete chosen entries', () => {
     const now = new Date().toISOString();
     const managerCash = holderBalance(state().money_entry, MANAGER.userId);
     await press('Select entries to delete');
-    const boxes = Array.from(el.querySelectorAll('.pick input')) as HTMLInputElement[];
+    const boxes = Array.from(el.querySelectorAll('.pick-box')) as HTMLInputElement[];
     expect(boxes).toHaveLength(2);
     // Both entries share a time, so find the 500 kg one by its ticket rather than its place.
     const row = Array.from(el.querySelectorAll('.rows li')).find((li) => li.textContent!.includes('D2-000001'))!;
-    (row.querySelector('.pick input') as HTMLInputElement).click();
+    (row.querySelector('.pick-box') as HTMLInputElement).click();
     await settle();
     await press('Delete 1 selected');
     expect(el.textContent).toContain('Delete these 1?');
@@ -135,7 +135,7 @@ describe('owners delete chosen entries', () => {
     await press('Select entries to delete');
     const rows = Array.from(el.querySelectorAll('ul.rows li'));
     const payRow = rows.find((li) => li.textContent?.includes('+₱300.00'))!;
-    (payRow.querySelector('.pick input') as HTMLInputElement).click();
+    (payRow.querySelector('.pick-box') as HTMLInputElement).click();
     await settle();
     await press('Delete 1 selected');
     await press('Yes, delete');

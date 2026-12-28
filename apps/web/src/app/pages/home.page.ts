@@ -55,18 +55,10 @@ const MONTH_OPEN_KEY = 'copra.month_open';
       </p>
 
       @if (news(); as n) {
-        <!-- Once after an update: what changed, closed with one OK. -->
-        <section class="card news-note">
-          <p class="sentence">{{ 'news.note' | t }}</p>
-          <ul class="news">
-            @for (i of n.items; track i) {
-              <li><strong>{{ i }}</strong></li>
-            }
-          </ul>
-          <div class="yes-no">
-            <a class="btn" routerLink="/whats-new" (click)="seenNews()">{{ 'news.more' | t }}</a>
-            <button type="button" class="btn yes" (click)="seenNews()">{{ 'common.ok' | t }}</button>
-          </div>
+        <!-- Once after an update: one short row, the list behind a tap. -->
+        <section class="card news-note news-bar">
+          <a class="news-text" routerLink="/whats-new" (click)="seenNews()"><strong>{{ 'news.short' | t }}</strong> {{ n.items[0] }}@if (n.items.length > 1) { {{ 'news.and_more' | t: { n: n.items.length - 1 } }}} ›</a>
+          <button type="button" class="btn small yes" (click)="seenNews()">{{ 'common.ok' | t }}</button>
         </section>
       }
       <section class="tiles" data-fit-group>
@@ -77,6 +69,23 @@ const MONTH_OPEN_KEY = 'copra.month_open';
           </a>
         }
       </section>
+
+      @for (h of toHandOver(); track h.id) {
+        <a class="alert" [routerLink]="['/advance', h.id, 'sign']">{{ h.text }}</a>
+      }
+      @for (a of alertList(); track a.kind) {
+        <a class="alert" [routerLink]="a.link">{{ a.text }}</a>
+      }
+      @if (books.problems().length) {
+        <a class="alert bad" routerLink="/checks">{{ 'home.problems' | t: { n: books.problems().length } }}</a>
+      }
+
+      <nav class="actions">
+        <a class="action buy" routerLink="/buy">{{ 'home.buy' | t }}</a>
+        <a class="action deliver" routerLink="/deliver">{{ 'home.deliver' | t }}</a>
+        <a class="action cash" routerLink="/cash-out">{{ 'home.cash_out' | t }}</a>
+        <a class="action advance" routerLink="/advance">{{ 'home.advance' | t }}</a>
+      </nav>
 
       <!-- Owners: where the profit comes from, so buying never reads as all expense. -->
       @if (month(); as m) {
@@ -102,22 +111,6 @@ const MONTH_OPEN_KEY = 'copra.month_open';
         </section>
       }
 
-      @for (h of toHandOver(); track h.id) {
-        <a class="alert" [routerLink]="['/advance', h.id, 'sign']">{{ h.text }}</a>
-      }
-      @for (a of alertList(); track a.kind) {
-        <a class="alert" [routerLink]="a.link">{{ a.text }}</a>
-      }
-      @if (books.problems().length) {
-        <a class="alert bad" routerLink="/checks">{{ 'home.problems' | t: { n: books.problems().length } }}</a>
-      }
-
-      <nav class="actions">
-        <a class="action buy" routerLink="/buy">{{ 'home.buy' | t }}</a>
-        <a class="action deliver" routerLink="/deliver">{{ 'home.deliver' | t }}</a>
-        <a class="action cash" routerLink="/cash-out">{{ 'home.cash_out' | t }}</a>
-        <a class="action advance" routerLink="/advance">{{ 'home.advance' | t }}</a>
-      </nav>
 
       <!-- On an iPad held sideways or a computer, the room below shows this week and the latest buying. -->
       <section class="home-more-room">
@@ -171,8 +164,8 @@ export class HomePage {
     this.news.set({ version, items: first.items.slice(0, 4).map((i) => i.lead || i.text) });
   });
 
-  /** The This month card folds to its profit line; each phone remembers. */
-  readonly monthOpen = signal(localStorage.getItem(MONTH_OPEN_KEY) !== '0');
+  /** The This month card starts folded to its profit line (the Profit tile already shows it); each phone remembers. */
+  readonly monthOpen = signal(localStorage.getItem(MONTH_OPEN_KEY) === '1');
   toggleMonth() {
     const open = !this.monthOpen();
     this.monthOpen.set(open);
