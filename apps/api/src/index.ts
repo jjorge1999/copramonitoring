@@ -86,8 +86,11 @@ async function device(env: Env, req: Request): Promise<DeviceRow> {
 }
 
 function admin(env: Env, req: Request) {
-  const key = req.headers.get('x-admin-key') ?? '';
-  if (!env.ADMIN_KEY || env.ADMIN_KEY.length < 16 || !sameText(key, env.ADMIN_KEY)) throw new HttpError(401, 'not_admin');
+  // Trim both sides: a key pasted from a terminal or note often carries a space or line break.
+  const key = (req.headers.get('x-admin-key') ?? '').trim();
+  const expected = (env.ADMIN_KEY ?? '').trim();
+  if (expected.length < 16) throw new HttpError(401, 'admin_key_not_set');
+  if (!sameText(key, expected)) throw new HttpError(401, 'not_admin');
 }
 
 // ---- device routes -------------------------------------------------------
