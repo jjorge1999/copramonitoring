@@ -70,7 +70,9 @@ interface Row {
           (no)="step.set('list')"
         />
       } @else if (step() === 'done') {
-        <p class="saved">{{ 'del.done' | t: { n: deletedCount() } }}</p>
+        @if (deletedCount()) {
+          <p class="saved">{{ 'del.done' | t: { n: deletedCount() } }}</p>
+        }
         @for (f of failed(); track f) {
           <p class="error">{{ f }}</p>
         }
