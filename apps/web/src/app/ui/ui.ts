@@ -345,6 +345,7 @@ export function errorKey(code: string): Key {
     'has_advance',
     'pay_owed',
     'on_site',
+    'copra_on_truck',
   ];
   return (known.includes(code) ? `err.${code}` : 'err.other') as Key;
 }

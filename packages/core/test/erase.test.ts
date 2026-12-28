@@ -58,6 +58,9 @@ describe('owners erase entries, leaving no trace', () => {
     const h = b.run(OWNER, 'add_shareholder', { name: 'Tito' }, t(1));
     b.run(OWNER, 'set_shares', { lines: [{ shareholderId: h, kind: 'fixed', fixedCents: 100_00 }] }, t(1));
     b.run(OWNER, 'share_choice', { deliveryId: d, payFixed: false }, t(6));
+    // The purchase can't go while its copra is on the truck: the books would show more sold than bought.
+    const buy = b.state.purchase[0]!.id;
+    expect(b.tryRun(OWNER, 'erase', { target: 'purchase', targetId: buy, reason: 'Wrong entry' }, t(6))).toMatchObject({ ok: false, error: 'copra_on_truck' });
     b.run(OWNER, 'erase', { target: 'delivery', targetId: d, reason: 'Wrong entry' }, t(6));
     expect(b.state.delivery).toHaveLength(0);
     expect(b.state.share_choice).toHaveLength(0);
@@ -65,6 +68,9 @@ describe('owners erase entries, leaving no trace', () => {
     expect(allDeliveryShares(b.state).size).toBe(0);
     expect(stockSummary(b.state).onHandG).toBe(1_000_000);
     expect(runChecks(b.state, t(28)).filter((c) => !c.ok)).toEqual([]);
+    // With the truck gone, the purchase can go too.
+    b.run(OWNER, 'erase', { target: 'purchase', targetId: buy, reason: 'Wrong entry' }, t(7));
+    expect(stockSummary(b.state).onHandG).toBe(0);
   });
 
   it('erases a week’s pay, so it is owed again, and extra pay for a day not yet paid', () => {

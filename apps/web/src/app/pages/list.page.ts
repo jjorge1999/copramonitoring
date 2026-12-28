@@ -27,7 +27,7 @@ import { ReadBack, TopBar, errorKey } from '../ui/ui';
 type Kind = 'cash' | 'stock' | 'purchases' | 'deliveries' | 'advances' | 'profit' | 'health' | 'prices' | 'price_log' | 'deleted';
 
 /** Deleting goes in this order, so a payback goes before its advance. */
-const DELETE_ORDER = ['money_entry', 'payslip', 'purchase', 'delivery', 'advance'] as const;
+const DELETE_ORDER = ['money_entry', 'payslip', 'delivery', 'purchase', 'advance'] as const;
 
 interface Row {
   id: string;

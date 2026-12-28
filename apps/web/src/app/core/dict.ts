@@ -997,6 +997,7 @@ export const DICT = {
   'err.removed': ['This person was removed. Bring them back first.', 'Tinanggal na ang taong ito. Ibalik muna siya.', 'Gitangtang na kini nga tawo. Ibalik una siya.'],
   'err.has_advance': ['They still have an advance that is not finished. Settle it first, then remove.', 'May bale pa na hindi tapos. Ayusin muna ito bago tanggalin.', 'Naa pay bale nga wala pa nahuman. Husayon una ni sa dili pa tangtangon.'],
   'err.pay_owed': ['They are still owed pay. Pay them first, then remove.', 'May sahod pa na hindi naibibigay. Bayaran muna bago tanggalin.', 'Naa pay suhol nga wala pa mahatag. Bayri una sa dili pa tangtangon.'],
+  'err.copra_on_truck': ['That copra is already on a truck. Delete the truck sale first, then this purchase.', 'Naikarga na sa trak ang kopra na iyan. Burahin muna ang benta ng trak, saka ang biling ito.', 'Nakarga na sa trak kana nga kopra. Papasa una ang baligya sa trak, dayon kining palit.'],
   'err.on_site': ['They are working on the site now. Remove them after they time out.', 'Nasa trabaho pa siya ngayon. Tanggalin pagkatapos niyang mag-time out.', 'Anaa pa siya sa trabaho karon. Tangtanga human siya mo-time out.'],
   // Shareholders
   'more.shareholders': ['Shareholders', 'Mga kahati sa kita', 'Mga kabahin sa ganansya'],
