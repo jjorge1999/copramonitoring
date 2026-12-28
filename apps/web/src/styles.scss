@@ -1043,6 +1043,13 @@ td[class*='tone-'] {
     grid-row: 1 / span 2;
     width: 8rem;
   }
+  /* Two buttons on one entry (Paid back, then Mistake) sit one under the other. */
+  .rows li > .btn.small:has(+ .btn.small) {
+    grid-row: 1;
+  }
+  .rows li > .btn.small + .btn.small {
+    grid-row: 2;
+  }
   /* When some entries have a button, every entry keeps that room, so the
      amounts line up in one column. */
   .rows:has(> li > .btn.small) > li {

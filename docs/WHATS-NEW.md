@@ -3,13 +3,7 @@
 The newest changes first, in plain words.
 
 ## December 28, evening
-- **Removing a worker.** When someone can't be removed yet, the app now says so plainly and why, instead of a Remove button that does nothing. A hauler or loader still owed pay shows how much, with a **Pay now** button; pay them, then remove.
-- **A clear Back button.** Every inner page now has a big **‹ Back** button at the top left. It takes you back one step.
-- **A clear Back button.** Every inner page now has a big **‹ Back** button at the top left. It takes you back one step. On a computer, use the menu on the left or the trail above the title instead.
-- **You are here.** Above each page's title there is now a short trail, like **Home › More › Farmers**. Tap any part of it to go straight back there.
-- **Setup is tidier.** Under each person, only the phones that are signed in show. Signed-out phones sit in a closed **Signed-out phones** line; tap it to see them.
-- **Setup is tidier.** Under each person, only the phones that are signed in show. Signed-out phones sit in a closed **Signed-out phones** line; tap it to see them. An old phone now says when it was signed out, not "removed", so it no longer looks as if the person was removed.
-- **Lists on a computer or iPad.** The cash book and every other list now read straight down, one entry per line, with its button on the same line. The weekly summary keeps each number close to its name.
+- **Paid back in cash.** When someone pays back an advance in cash, tap **Paid back** next to it in More, then Advances, or on the farmer's statement. The amount starts at what is still owed, so a full payback is one tap; change it for part of it. The app reads it back with what is still owed, and the cash counts as held by whoever took it.
 - **Fewer PINs on the tablet.** Loaders type their PIN only to Time in and Time out (and to see My record). Lunch, Short break and Back to work are just a tap on their name. Their screen now shows today's times, and the usual next step is the big button. It goes back to the names after 20 seconds.
 - **Lists on a computer or iPad.** The cash book and every other list now read straight down, one entry per line, with its button on the same line. The weekly summary keeps each number close to its name.
 - **Setup is tidier.** Under each person, only the phones that are signed in show. Signed-out phones sit in a closed **Signed-out phones** line; tap it to see them. An old phone now says when it was signed out, not "removed", so it no longer looks as if the person was removed.

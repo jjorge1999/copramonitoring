@@ -61,6 +61,7 @@ export const routes: Routes = [
       { path: 'deliver', loadComponent: () => import('./pages/deliver.page').then((m) => m.DeliverPage) },
       { path: 'cash-out', loadComponent: () => import('./pages/cash-out.page').then((m) => m.CashOutPage) },
       { path: 'advance', loadComponent: () => import('./pages/advance.page').then((m) => m.AdvancePage) },
+      { path: 'paid-back/:id', loadComponent: () => import('./pages/paid-back.page').then((m) => m.PaidBackPage) },
       { path: 'advance/:id/sign', loadComponent: () => import('./pages/sign.page').then((m) => m.SignPage) },
       { path: 'approvals', canActivate: [ownerOnly], loadComponent: () => import('./pages/approvals.page').then((m) => m.ApprovalsPage) },
       { path: 'more', loadComponent: () => import('./pages/more.page').then((m) => m.MorePage) },
