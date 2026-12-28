@@ -29,7 +29,6 @@ type Mode = 'menu' | 'load' | 'slip' | 'plan';
         @switch (mode()) {
           @case ('menu') {
             <p class="hint">{{ 'deliver.on_hand' | t: { kg: weight(onHandG()) } }}</p>
-            <p class="hint">{{ 'deliver.menu_hint' | t }}</p>
             @for (d of loaded(); track d.id) {
               <button type="button" class="btn big primary" (click)="startSlip(d)">
                 {{ 'deliver.slip_for' | t: { buyer: nameOf(d.buyerId), kg: weight(d.loadedG ?? 0) } }}
@@ -66,7 +65,6 @@ type Mode = 'menu' | 'load' | 'slip' | 'plan';
           @case ('slip') {
             @switch (step()) {
               @case ('kg') {
-                <p class="hint earn">{{ 'deliver.earn_hint' | t }}</p>
                 <app-number [label]="'deliver.buyer_kg' | t" unit="kg" [(value)]="buyerKg" (enter)="buyerKg() && step.set('moisture')" />
                 <button type="button" class="btn primary big" [disabled]="!buyerKg()" (click)="step.set('moisture')">{{ 'common.next' | t }}</button>
               }
@@ -253,15 +251,18 @@ export class DeliverPage {
     const d = this.delivery();
     if (!c || !d) return [];
     const t = (k: Parameters<I18n['t']>[0]) => this.i18n.t(k);
+    // Lines that add nothing are left out: no weight difference, no deduction, or paid exactly what the buyer's numbers say.
+    const got = Math.round((this.received() ?? 0) * 100);
+    const diffG = (d.loadedG ?? 0) - c.grossG;
     return [
       { label: t('deliver.l_loaded'), value: kg(d.loadedG ?? 0) },
       { label: t('deliver.l_buyer_kg'), value: kg(c.grossG) },
-      { label: t('deliver.l_diff'), value: kg((d.loadedG ?? 0) - c.grossG) },
-      { label: t('deliver.l_moisture'), value: `${pct(c.tenths)} → −${pct(c.ded.bp / 10)}` },
-      { label: t('deliver.l_net'), value: kg(c.netG) },
+      ...(diffG ? [{ label: t('deliver.l_diff'), value: kg(diffG) }] : []),
+      { label: t('deliver.l_moisture'), value: c.ded.bp ? `${pct(c.tenths)} → −${pct(c.ded.bp / 10)}` : pct(c.tenths) },
+      ...(c.netG !== c.grossG ? [{ label: t('deliver.l_net'), value: kg(c.netG) }] : []),
       { label: t('deliver.l_price'), value: perKg(c.price) },
-      { label: t('deliver.l_expected'), value: pesos(c.expected) },
-      { label: t('deliver.l_received'), value: pesos(Math.round((this.received() ?? 0) * 100)), strong: true },
+      ...(got !== c.expected ? [{ label: t('deliver.l_expected'), value: pesos(c.expected) }] : []),
+      { label: t('deliver.l_received'), value: pesos(got), strong: true },
     ];
   });
   readonly slipWarnings = computed(() => {

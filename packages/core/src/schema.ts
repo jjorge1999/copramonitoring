@@ -64,6 +64,9 @@ export const COLUMNS: { readonly [T in TableName]: readonly string[] } = {
     'id', 'workerId', 'date', 'amountCents', 'reason', 'estimateKg', 'actualKg', 'status', 'createdBy', 'createdAt',
     'decidedBy', 'decidedAt', 'voidedAt', 'voidedBy', 'voidReason',
   ],
+  shareholder: ['id', 'name', 'createdBy', 'createdAt'],
+  share_rule: ['id', 'planId', 'shareholderId', 'kind', 'percentBp', 'fixedCents', 'effectiveAt', 'setBy', 'createdAt'],
+  share_choice: ['id', 'deliveryId', 'payFixed', 'decidedBy', 'decidedAt'],
 };
 
 /** Primary key column of each table. */

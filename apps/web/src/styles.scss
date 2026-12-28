@@ -944,7 +944,7 @@ td[class*='tone-'] {
 }
 .action {
   position: relative;
-  min-height: 6.4rem;
+  min-height: 4.5rem;
   padding: var(--s4);
   display: flex;
   align-items: flex-end;
@@ -988,16 +988,66 @@ td[class*='tone-'] {
   text-decoration: none;
   text-align: center;
 }
-.check-line::before {
-  content: '';
-  flex: none;
-  width: 0.6rem;
-  height: 0.6rem;
-  border-radius: 50%;
-  background: currentColor;
+.check-line .check-text {
+  /* One row on any width: the words shorten rather than wrap. */
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .check-line.bad {
   color: var(--red);
+}
+/* A round icon: green tick when the numbers add up, red or amber when not. */
+.check-icon {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  background: var(--green-ink);
+  color: #fff;
+  font-size: 0.95rem;
+  font-weight: 800;
+  line-height: 1;
+}
+.check-line.bad .check-icon,
+.check-icon.bad {
+  background: var(--red);
+}
+.check-icon.warn {
+  background: var(--amber);
+}
+.check-main {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+}
+
+/* This month folds to its profit line. */
+.card.month .fold {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  min-height: var(--tap);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.card.month .fold h2 {
+  margin: 0;
+}
+.card.month .fold-arrow {
+  flex: none;
+  font-size: 1.4rem;
+  color: var(--muted);
 }
 
 /* ---- lists ------------------------------------------------------------- */
@@ -1504,6 +1554,84 @@ table.sum tr.strong {
   flex-direction: column;
   gap: var(--s2);
 }
+.week-nav {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--s2);
+}
+.week-nav .sentence {
+  margin: 0;
+}
+.week-nav .btn.small {
+  min-width: var(--tap);
+  justify-content: center;
+  font-size: var(--t-lg);
+}
+
+/* Two less-used buttons share one row. */
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s3);
+}
+.pair .btn {
+  font-size: var(--t-sm);
+}
+
+/* Shown only where there is room: iPad and computer. */
+.wide-only {
+  display: none;
+}
+@media (min-width: 760px) {
+  .wide-only {
+    display: inline;
+  }
+}
+/* A small row of tools above a list, never a full-width block. */
+.tool-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+.tool-row .hint {
+  margin: 0;
+}
+.more-details summary {
+  cursor: pointer;
+  min-height: var(--tap);
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+  font-weight: 700;
+}
+.row-main .pick-box {
+  flex: none;
+  width: 1.6rem;
+  height: 1.6rem;
+  margin: 0;
+  accent-color: var(--red);
+}
+.card.news-bar {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--s3);
+  padding-block: var(--s2);
+}
+.news-bar .news-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.news-bar .btn {
+  flex: none;
+}
 .news-note {
   border-color: var(--green);
   box-shadow: inset 4px 0 0 var(--green), var(--shadow);
@@ -1531,4 +1659,19 @@ table.sum tr.strong {
   color: var(--muted);
   font-size: 1.1rem;
   margin: 0 0 var(--s3);
+}
+
+/* Owners delete chosen entries: a tick on each, and the Delete button stays in view. */
+/* With a tick box first, the entry's name takes the room before the amount. */
+.row-main:has(> .pick-box) > :nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+.rows li.picked {
+  background: color-mix(in srgb, var(--red) 6%, transparent);
+}
+.del-bar {
+  position: sticky;
+  bottom: var(--s3);
+  margin-top: var(--s3);
 }

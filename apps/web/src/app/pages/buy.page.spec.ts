@@ -163,6 +163,11 @@ describe('Home screen', () => {
     const { fixture, el } = setup(HomePage);
     await fixture.whenStable();
     const month = el.querySelector('.month')!;
+    // Folded at first: only the profit line, with the arrow to open it.
+    expect(Array.from(month.querySelectorAll('.line')).map((l) => l.textContent!.replace(/\s+/g, ' ').trim())).toEqual(['Profit₱0.00']);
+    (month.querySelector('button.fold') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(localStorage.getItem('copra.month_open')).toBe('1');
     const lines = Array.from(month.querySelectorAll('.line')).map((l) => `${l.querySelector('dt')!.textContent!.trim()} ${l.querySelector('dd')!.textContent!.trim()}`);
     expect(lines).toEqual([
       'Money in: buyers paid +₱0.00',
@@ -171,5 +176,6 @@ describe('Home screen', () => {
       'Profit ₱0.00',
     ]);
     expect(month.textContent).toContain('is not counted yet. It earns when a buyer pays for the truck.');
+    localStorage.removeItem('copra.month_open');
   });
 });

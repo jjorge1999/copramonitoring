@@ -41,6 +41,7 @@ import { setting } from './dashboard';
 import { acceptedRateAt, haulPay, openRate, workerPay } from './workers';
 import { farmerRemoveBlock, isRemoved, workerRemoveBlock } from './people';
 import { amountFor, formatPesos, kgToG, pctToTenths } from './units';
+import { shareholderOwed } from './shares';
 
 export interface Actor {
   userId: string;
@@ -86,6 +87,10 @@ export const COMMAND_TYPES = [
   'remove_worker',
   'restore_worker',
   'pay_adjust',
+  'add_shareholder',
+  'set_shares',
+  'share_choice',
+  'share_payout',
 ] as const;
 export type CommandType = (typeof COMMAND_TYPES)[number];
 
@@ -851,7 +856,9 @@ const handlers: Record<CommandType, Handler> = {
     const entries = live(state.money_entry);
     if (target === 'money_entry') {
       const e = row as unknown as MoneyEntry;
-      if (e.linkType && e.linkType !== 'worker') fail('wrong_state', 'linked'); // void the purchase, delivery, advance or payslip instead
+      // A cash payback can go on its own (its repayment goes with it); other linked entries go with their purchase, delivery, advance or payslip.
+      const cashPayback = e.linkType === 'advance' && e.category === 'advance_repaid';
+      if (e.linkType && e.linkType !== 'worker' && e.linkType !== 'shareholder' && !cashPayback) fail('wrong_state', 'linked');
       for (const r of live(state.advance_repayment).filter((r) => r.moneyEntryId === targetId)) {
         changes.push({ table: 'advance_repayment', op: 'update', row: { id: r.id, ...v } });
       }
@@ -875,6 +882,61 @@ const handlers: Record<CommandType, Handler> = {
       }
     }
     return changes;
+  },
+
+  // ---- shareholders ---------------------------------------------------------
+  // Owners only. Shares are set as a whole plan, so percents always add up to
+  // 100%. A plan starts when it is saved and never changes past trucks.
+
+  add_shareholder(state, cmd, p, actor) {
+    requireOwner(actor);
+    const name = text(p, 'name', 80)!;
+    if (state.shareholder.some((h) => h.name.trim().toLowerCase() === name.trim().toLowerCase())) fail('bad_input', 'name_taken');
+    return [{ table: 'shareholder', op: 'insert', row: { id: cmd.id, name, createdBy: actor.userId, createdAt: cmd.at } }];
+  },
+
+  set_shares(state, cmd, p, actor) {
+    requireOwner(actor);
+    const lines = Array.isArray(p['lines']) ? (p['lines'] as unknown[]) : fail('bad_input', 'lines');
+    if (lines.length > 50) fail('bad_input', 'lines');
+    const seen = new Set<string>();
+    let bpTotal = 0;
+    const changes: Change[] = lines.map((raw, i) => {
+      const l = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : fail('bad_input', 'lines');
+      const shareholderId = id(l, 'shareholderId')!;
+      if (!state.shareholder.some((h) => h.id === shareholderId)) fail('not_found', 'shareholder');
+      if (seen.has(shareholderId)) fail('bad_input', 'twice');
+      seen.add(shareholderId);
+      const kind = oneOf(l, 'kind', ['percent', 'fixed'] as const);
+      const percentBp = kind === 'percent' ? int(l, 'percentBp', 1, 10000)! : null;
+      const fixedCents = kind === 'fixed' ? int(l, 'fixedCents', 1, MAX_CENTS)! : null;
+      bpTotal += percentBp ?? 0;
+      return {
+        table: 'share_rule',
+        op: 'insert',
+        row: { id: `${cmd.id}:s${String(i).padStart(2, '0')}`, planId: cmd.id, shareholderId, kind, percentBp, fixedCents, effectiveAt: cmd.at, setBy: actor.userId, createdAt: cmd.at },
+      } satisfies Change;
+    });
+    if (bpTotal !== 0 && bpTotal !== 10000) fail('bad_input', 'percent_total');
+    // A plan needs at least one share; someone left out gets nothing from the trucks settled after it.
+    if (!changes.length) fail('bad_input', 'lines');
+    return changes;
+  },
+
+  share_choice(state, cmd, p, actor) {
+    requireOwner(actor);
+    const d = live(state.delivery).find((x) => x.id === id(p, 'deliveryId')) ?? fail('not_found', 'delivery');
+    if (d.status !== 'settled') fail('wrong_state');
+    const payFixed = p['payFixed'] === true ? 1 : p['payFixed'] === false ? 0 : fail('bad_input', 'payFixed');
+    return [{ table: 'share_choice', op: 'insert', row: { id: cmd.id, deliveryId: d.id, payFixed, decidedBy: actor.userId, decidedAt: cmd.at } }];
+  },
+
+  share_payout(state, cmd, p, actor, serverNow) {
+    requireOwner(actor);
+    const h = state.shareholder.find((x) => x.id === id(p, 'shareholderId')) ?? fail('not_found', 'shareholder');
+    const amountCents = int(p, 'amountCents', 1, MAX_CENTS)!;
+    if (amountCents > shareholderOwed(state, h.id)) fail('too_much');
+    return [money(cmd, '', { category: 'share_payout', amountCents, fromHolder: actor.userId, toHolder: null, linkType: 'shareholder', linkId: h.id, note: text(p, 'note', 200, false) }, actor, serverNow)];
   },
 
   // ---- removing people ------------------------------------------------------

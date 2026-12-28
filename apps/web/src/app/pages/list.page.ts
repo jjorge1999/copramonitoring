@@ -23,15 +23,20 @@ import { date, dateTime, kg, perKg, pesos, pct } from '../core/format';
 import { I18n, TPipe } from '../core/i18n';
 import { nameOf } from '../core/names';
 import { SessionService } from '../core/session.service';
-import { TopBar, errorKey } from '../ui/ui';
+import { ReadBack, TopBar, errorKey } from '../ui/ui';
 
-type Kind = 'cash' | 'stock' | 'purchases' | 'deliveries' | 'advances' | 'profit' | 'health' | 'prices' | 'price_log';
+type Kind = 'cash' | 'stock' | 'purchases' | 'deliveries' | 'advances' | 'profit' | 'health' | 'prices' | 'price_log' | 'deleted';
+
+/** Deleting goes in this order, so a payback goes before its advance. */
+const DELETE_ORDER = ['money_entry', 'purchase', 'delivery', 'advance'] as const;
 
 interface Row {
   id: string;
   main: string;
   side: string;
   sub: string;
+  /** Extra detail shown only where there is room (iPad, computer), so a phone row stays short. */
+  extra?: string;
   voided?: boolean;
   /** Set when this person may mark the entry a mistake. */
   voidTarget?: 'purchase' | 'delivery' | 'money_entry' | 'advance';
@@ -43,20 +48,66 @@ interface Row {
 /** The entries behind each number. Newest first. */
 @Component({
   selector: 'app-list',
-  imports: [TPipe, TopBar, RouterLink],
+  imports: [TPipe, TopBar, RouterLink, ReadBack],
   template: `
-    <app-top [title]="title()" />
+    <app-top [title]="title()" [back]="step() !== 'list' ? backFn : null" />
     <main class="page wide">
-      @for (s of summary(); track s.label) {
+      @if (step() === 'check') {
+        <label class="q">
+          <span class="q-text">{{ 'del.why' | t }}</span>
+          <input class="search" [value]="reason()" (input)="reason.set($any($event.target).value)" />
+        </label>
+        <app-readback
+          [sentence]="'del.sentence' | t: { n: picked().size }"
+          [lines]="pickedLines()"
+          [yesLabel]="'del.yes' | t"
+          [error]="error()"
+          [busy]="busy()"
+          (yes)="deletePicked()"
+          (no)="step.set('list')"
+        />
+      } @else if (step() === 'done') {
+        <p class="saved">{{ 'del.done' | t: { n: deletedCount() } }}</p>
+        @for (f of failed(); track f) {
+          <p class="error">{{ f }}</p>
+        }
+        <button type="button" class="btn primary big" (click)="finish()">{{ 'common.done' | t }}</button>
+      } @else {
+      @if (canDelete()) {
+        <div class="tool-row">
+          @if (selecting()) {
+            <span class="hint">{{ 'del.hint' | t }}</span>
+            <button type="button" class="btn small" (click)="stopSelect()">{{ 'del.stop' | t }}</button>
+          } @else {
+            <button type="button" class="btn small" (click)="selecting.set(true)">{{ 'del.select' | t }}</button>
+          }
+        </div>
+      }
+      @for (s of summaryMain(); track s.label) {
         <div class="line" [class.strong]="s.strong">
           <span>{{ s.label }}</span>
           <span>{{ s.value }}</span>
         </div>
       }
+      @if (summaryMore().length) {
+        <!-- The other totals wait behind a tap, so the list starts near the top. -->
+        <details class="more-details">
+          <summary>{{ 'list.details' | t }}</summary>
+          @for (s of summaryMore(); track s.label) {
+            <div class="line">
+              <span>{{ s.label }}</span>
+              <span>{{ s.value }}</span>
+            </div>
+          }
+        </details>
+      }
       <ul class="rows">
         @for (r of rows(); track r.id) {
-          <li [class.voided]="r.voided">
+          <li [class.voided]="r.voided" [class.picked]="picked().has(r.id)">
             <div class="row-main">
+              @if (selecting() && r.voidTarget) {
+                <input class="pick-box" type="checkbox" [attr.aria-label]="'del.pick' | t" [checked]="picked().has(r.id)" (change)="toggle(r.id)" />
+              }
               @if (r.link) {
                 <a [routerLink]="r.link">{{ r.main }}</a>
               } @else {
@@ -64,11 +115,11 @@ interface Row {
               }
               <strong>{{ r.side }}</strong>
             </div>
-            <small>{{ r.sub }}</small>
+            <small>{{ r.sub }}@if (r.extra) {<span class="wide-only"> · {{ r.extra }}</span>}</small>
             @if (r.payBack) {
               <a class="btn small" [routerLink]="r.payBack">{{ 'pb.btn' | t }}</a>
             }
-            @if (r.voidTarget && !r.voided) {
+            @if (r.voidTarget && !r.voided && !isOwner()) {
               @if (voiding() === r.id) {
                 <div class="add-row">
                   <input class="search" [placeholder]="'list.why' | t" [value]="reason()" (input)="reason.set($any($event.target).value)" />
@@ -86,6 +137,12 @@ interface Row {
       @if (error()) {
         <p class="error">{{ error() }}</p>
       }
+      @if (selecting() && picked().size) {
+        <div class="del-bar">
+          <button type="button" class="btn no big" (click)="error.set(''); step.set('check')">{{ 'del.go' | t: { n: picked().size } }}</button>
+        </div>
+      }
+      }
     </main>
   `,
 })
@@ -99,6 +156,55 @@ export class ListPage {
   readonly error = signal('');
 
   readonly title = computed(() => this.i18n.t(`list.${this.kind()}` as Key));
+  readonly isOwner = computed(() => this.session.me()?.role === 'owner');
+
+  // ---- owners delete chosen entries -----------------------------------------
+  readonly step = signal<'list' | 'check' | 'done'>('list');
+  readonly selecting = signal(false);
+  readonly picked = signal<ReadonlySet<string>>(new Set());
+  readonly busy = signal(false);
+  readonly deletedCount = signal(0);
+  readonly failed = signal<string[]>([]);
+  readonly backFn = () => this.step.set('list');
+  /** Owners can tick entries on these lists and delete just those. */
+  readonly canDelete = computed(() => this.isOwner() && this.kind() !== 'deleted' && this.rows().some((r) => r.voidTarget));
+  readonly pickedRows = computed(() => this.rows().filter((r) => this.picked().has(r.id) && r.voidTarget));
+  readonly pickedLines = computed(() => this.pickedRows().map((r) => ({ label: r.main, value: r.side })));
+
+  toggle(id: string) {
+    const next = new Set(this.picked());
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    this.picked.set(next);
+  }
+
+  stopSelect() {
+    this.selecting.set(false);
+    this.picked.set(new Set());
+  }
+
+  finish() {
+    this.stopSelect();
+    this.step.set('list');
+  }
+
+  async deletePicked() {
+    const rows = [...this.pickedRows()].sort((a, b) => DELETE_ORDER.indexOf(a.voidTarget as never) - DELETE_ORDER.indexOf(b.voidTarget as never));
+    const why = this.reason().trim() || this.i18n.t('del.default_why');
+    this.busy.set(true);
+    let done = 0;
+    const failed: string[] = [];
+    for (const r of rows) {
+      const res = await this.books.submit('void', { target: r.voidTarget, targetId: r.id, reason: why });
+      if (res.ok) done++;
+      else failed.push(this.i18n.t('del.failed', { what: `${r.main} ${r.side}`.trim(), why: this.i18n.t(errorKey(res.error)) }));
+    }
+    this.busy.set(false);
+    this.deletedCount.set(done);
+    this.failed.set(failed);
+    this.reason.set('');
+    this.step.set('done');
+  }
 
   private canVoid(createdBy: string, createdAt: string): boolean {
     const me = this.session.me();
@@ -165,7 +271,20 @@ export class ListPage {
     }
   });
 
-  readonly rows = computed<Row[]>(() => {
+  /** The main totals stay in view; when there are both, the other lines fold under Details. */
+  readonly summaryMain = computed(() => {
+    const all = this.summary();
+    return all.some((x) => x.strong) ? all.filter((x) => x.strong) : all;
+  });
+  readonly summaryMore = computed(() => {
+    const all = this.summary();
+    return all.some((x) => x.strong) ? all.filter((x) => !x.strong) : [];
+  });
+
+  /** Deleted entries leave the lists; owners see them under Deleted entries. */
+  readonly rows = computed<Row[]>(() => (this.kind() === 'deleted' ? this.allRows() : this.allRows().filter((r) => !r.voided)));
+
+  private readonly allRows = computed<Row[]>(() => {
     const s = this.books.state();
     const now = new Date().toISOString();
     const t = (k: Key, p?: Record<string, string | number>) => this.i18n.t(k, p);
@@ -178,10 +297,12 @@ export class ListPage {
             const who = e.fromHolder && e.toHolder ? `${nameOf(s, e.fromHolder)} → ${nameOf(s, e.toHolder)}` : nameOf(s, e.fromHolder ?? e.toHolder);
             return {
               id: e.id,
-              main: `${t(`cat.${e.category}` as Key)}${e.note ? ` · ${e.note}` : ''}`,
+              main: `${t(`cat.${e.category}` as Key)}${e.linkType === 'shareholder' ? ` · ${nameOf(s, e.linkId)}` : ''}${e.note ? ` · ${e.note}` : ''}`,
               side: l.effectCents ? `${l.effectCents > 0 ? '+' : '−'}${pesos(Math.abs(l.effectCents))}` : pesos(e.amountCents),
-              sub: `${dateTime(e.date)} · ${who} · ${t('list.balance', { amount: pesos(l.runningCents) })}`,
-              voidTarget: !e.linkType || e.linkType === 'worker' ? (this.canVoid(e.createdBy, e.createdAt) ? 'money_entry' : undefined) : undefined,
+              sub: `${dateTime(e.date)} · ${who}`,
+              extra: t('list.balance', { amount: pesos(l.runningCents) }),
+              // A cash payback can go on its own; other linked lines go with their purchase, sale or advance.
+              voidTarget: !e.linkType || e.linkType === 'worker' || e.linkType === 'shareholder' || e.category === 'advance_repaid' ? (this.canVoid(e.createdBy, e.createdAt) ? 'money_entry' : undefined) : undefined,
             };
           });
       case 'stock':
@@ -192,7 +313,8 @@ export class ListPage {
             id: p.id,
             main: `${p.ticketNo} · ${nameOf(s, p.farmerId)}`,
             side: kg(p.grossG),
-            sub: `${dateTime(p.createdAt)} · ${t(p.mode === 'pickup' ? 'buy.pickup' : 'buy.delivered')} · ${pct(p.moistureTenths)} · ${perKg(p.priceCentsPerKg)} · ${pesos(p.amountCents)}${p.haulerId ? ` · ${nameOf(s, p.haulerId)}` : ''}${p.voidReason ? ` · ${t('list.voided', { why: p.voidReason })}` : ''}`,
+            sub: `${dateTime(p.createdAt)} · ${pesos(p.amountCents)}${p.voidReason ? ` · ${t('list.voided', { why: p.voidReason })}` : ''}`,
+            extra: `${t(p.mode === 'pickup' ? 'buy.pickup' : 'buy.delivered')} · ${pct(p.moistureTenths)} · ${perKg(p.priceCentsPerKg)}${p.haulerId ? ` · ${nameOf(s, p.haulerId)}` : ''}`,
             voided: !!p.voidedAt,
             voidTarget: this.canVoid(p.createdBy, p.createdAt) ? 'purchase' : undefined,
             link: ['/receipt', 'purchase', p.id],
@@ -205,11 +327,13 @@ export class ListPage {
           .map((d) => {
             const r = deliveryResult(d, st, loaderPay);
             const status = t(`list.status_${d.status}` as Key);
+            // On a phone: status, day and profit, plus any missing weight; the rest where there is room.
             const parts = [status, d.plannedDate ? date(d.plannedDate) : '', d.loadedAt ? dateTime(d.loadedAt) : ''];
+            const extra: string[] = [];
             if (d.status === 'settled') {
-              parts.push(t('list.buyer_kg', { kg: kg(d.buyerGrossG ?? 0) }), t('list.received', { amount: pesos(d.receivedCents ?? 0) }));
               if (r.marginCents != null) parts.push(t('list.margin', { amount: pesos(r.marginCents) }));
               if (r.unexplainedG != null && r.unexplainedG > 0) parts.push(t('list.unexplained', { kg: kg(r.unexplainedG) }));
+              extra.push(t('list.buyer_kg', { kg: kg(d.buyerGrossG ?? 0) }), t('list.received', { amount: pesos(d.receivedCents ?? 0) }));
             }
             if (d.voidReason) parts.push(t('list.voided', { why: d.voidReason }));
             return {
@@ -217,6 +341,7 @@ export class ListPage {
               main: `${d.ticketNo} · ${nameOf(s, d.buyerId)}`,
               side: d.loadedG != null ? kg(d.loadedG) : d.targetKg ? `${d.targetKg} kg` : '',
               sub: parts.filter(Boolean).join(' · '),
+              extra: extra.join(' · '),
               voided: !!d.voidedAt,
               voidTarget: this.canVoid(d.createdBy, d.createdAt) ? 'delivery' : undefined,
               link: d.status !== 'planned' ? ['/delivery', d.id] : undefined,
@@ -276,12 +401,35 @@ export class ListPage {
             side: perKg(c.centsPerKg),
             sub: `${dateTime(c.effectiveAt)} · ${t('list.price_set', { mode: t(c.mode === 'pickup' ? 'buy.pickup' : 'buy.delivered'), name: nameOf(s, c.changedBy) })}`,
           }));
+      case 'deleted':
+        return this.isOwner() ? this.deletedRows(s) : [];
       case 'health':
         return healthIndicators(s, now).map((h) => ({ id: h.key, main: t(`health.${h.key}` as Key), side: this.healthValue(h), sub: t(`dot.${h.dot}` as Key) }));
       default:
         return [];
     }
   });
+
+  /** What was deleted, newest first, with who deleted it, when and why. Owners only. */
+  private deletedRows(s: ReturnType<BooksService['state']>): Row[] {
+    const t = (k: Key, p?: Record<string, string | number>) => this.i18n.t(k, p);
+    const by = (r: { voidedAt: string | null; voidedBy: string | null; voidReason: string | null }) =>
+      `${t('del.by', { name: nameOf(s, r.voidedBy), date: dateTime(r.voidedAt!) })}${r.voidReason ? ` · ${r.voidReason}` : ''}`;
+    const out: (Row & { at: string })[] = [];
+    for (const p of s.purchase.filter((x) => x.voidedAt))
+      out.push({ id: p.id, at: p.voidedAt!, main: `${t('del.k_purchase')} · ${p.ticketNo} · ${nameOf(s, p.farmerId)}`, side: `${kg(p.grossG)} · ${pesos(p.amountCents)}`, sub: `${dateTime(p.createdAt)} · ${by(p)}` });
+    for (const d of s.delivery.filter((x) => x.voidedAt))
+      out.push({ id: d.id, at: d.voidedAt!, main: `${t('del.k_delivery')} · ${d.ticketNo} · ${nameOf(s, d.buyerId)}`, side: d.loadedG != null ? kg(d.loadedG) : '', sub: `${dateTime(d.createdAt)} · ${by(d)}` });
+    for (const e of s.money_entry.filter((x) => x.voidedAt && (!x.linkType || x.linkType === 'worker' || x.linkType === 'shareholder' || x.category === 'advance_repaid')))
+      out.push({ id: e.id, at: e.voidedAt!, main: `${t(`cat.${e.category}` as Key)}${e.linkType === 'shareholder' ? ` · ${nameOf(s, e.linkId)}` : ''}${e.note ? ` · ${e.note}` : ''}`, side: pesos(e.amountCents), sub: `${dateTime(e.date)} · ${by(e)}` });
+    for (const a of s.advance.filter((x) => x.voidedAt))
+      out.push({ id: a.id, at: a.voidedAt!, main: `${t('del.k_advance')} · ${nameOf(s, a.partyId)}`, side: pesos(a.amountCents), sub: `${dateTime(a.createdAt)} · ${by(a)}` });
+    for (const l of s.time_log.filter((x) => x.voidedAt))
+      out.push({ id: l.id, at: l.voidedAt!, main: `${t('del.k_tap')} · ${nameOf(s, l.workerId)}`, side: t(`tab.${l.type}` as Key), sub: `${dateTime(l.at)} · ${by(l)}` });
+    for (const p of s.payslip.filter((x) => x.voidedAt))
+      out.push({ id: p.id, at: p.voidedAt!, main: `${t('del.k_pay')} · ${nameOf(s, p.workerId)}`, side: pesos(p.netCents), sub: `${date(p.weekStart)} · ${by(p)}` });
+    return out.sort((a, b) => b.at.localeCompare(a.at));
+  }
 
   healthValue(h: Health): string {
     if (h.value == null) return '—';
