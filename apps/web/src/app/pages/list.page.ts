@@ -327,11 +327,13 @@ export class ListPage {
           .map((d) => {
             const r = deliveryResult(d, st, loaderPay);
             const status = t(`list.status_${d.status}` as Key);
+            // On a phone: status, day and profit, plus any missing weight; the rest where there is room.
             const parts = [status, d.plannedDate ? date(d.plannedDate) : '', d.loadedAt ? dateTime(d.loadedAt) : ''];
+            const extra: string[] = [];
             if (d.status === 'settled') {
-              parts.push(t('list.buyer_kg', { kg: kg(d.buyerGrossG ?? 0) }), t('list.received', { amount: pesos(d.receivedCents ?? 0) }));
               if (r.marginCents != null) parts.push(t('list.margin', { amount: pesos(r.marginCents) }));
               if (r.unexplainedG != null && r.unexplainedG > 0) parts.push(t('list.unexplained', { kg: kg(r.unexplainedG) }));
+              extra.push(t('list.buyer_kg', { kg: kg(d.buyerGrossG ?? 0) }), t('list.received', { amount: pesos(d.receivedCents ?? 0) }));
             }
             if (d.voidReason) parts.push(t('list.voided', { why: d.voidReason }));
             return {
@@ -339,6 +341,7 @@ export class ListPage {
               main: `${d.ticketNo} · ${nameOf(s, d.buyerId)}`,
               side: d.loadedG != null ? kg(d.loadedG) : d.targetKg ? `${d.targetKg} kg` : '',
               sub: parts.filter(Boolean).join(' · '),
+              extra: extra.join(' · '),
               voided: !!d.voidedAt,
               voidTarget: this.canVoid(d.createdBy, d.createdAt) ? 'delivery' : undefined,
               link: d.status !== 'planned' ? ['/delivery', d.id] : undefined,

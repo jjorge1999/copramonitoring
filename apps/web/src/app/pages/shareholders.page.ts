@@ -38,7 +38,7 @@ interface EditLine {
                 <li>
                   <div class="row-main">
                     <span>{{ r.name }}</span>
-                    <strong>{{ pesos(r.owedCents) }}</strong>
+                    <strong>{{ 'sh.owed' | t }} {{ pesos(r.owedCents) }}</strong>
                   </div>
                   <small>{{ r.share }} · {{ 'sh.earned_paid' | t: { earned: pesos(r.earnedCents), paid: pesos(r.paidCents) } }}</small>
                   @if (r.owedCents > 0) {
@@ -76,9 +76,9 @@ interface EditLine {
                 <button type="button" class="seg" [class.on]="l.kind === 'none'" (click)="setKind(i, 'none')">{{ 'sh.k_none' | t }}</button>
               </div>
               @if (l.kind === 'percent') {
-                <app-number [label]="'sh.pct_label' | t: { name: l.name }" unit="%" [value]="l.value" (valueChange)="setValue(i, $event)" />
+                <app-number [label]="'sh.pct_label' | t" unit="%" [value]="l.value" (valueChange)="setValue(i, $event)" />
               } @else if (l.kind === 'fixed') {
-                <app-number [label]="'sh.fixed_label' | t: { name: l.name }" unit="₱" [value]="l.value" (valueChange)="setValue(i, $event)" />
+                <app-number [label]="'sh.fixed_label' | t" unit="₱" [value]="l.value" (valueChange)="setValue(i, $event)" />
               }
             </div>
           }
