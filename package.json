@@ -17,7 +17,12 @@
     "build:web": "npm run build -w web",
     "dev:api": "npm run dev -w @copra/api",
     "dev:web": "npm run start -w web",
-    "deploy": "npm run build:web && npm run db:migrate:remote -w @copra/api && npm run deploy -w @copra/pages"
+    "check": "npm run typecheck && npm test",
+    "deploy": "npm run check && npm run deploy:quick",
+    "deploy:quick": "npm run db:migrate && npm run deploy -w @copra/pages",
+    "db:migrate": "npm run db:migrate:remote -w @copra/api",
+    "deployments": "npm run deployments -w @copra/pages",
+    "logs": "npm run logs -w @copra/pages"
   },
   "engines": {
     "node": ">=22.13"

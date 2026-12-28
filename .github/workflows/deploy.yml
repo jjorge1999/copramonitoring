@@ -56,7 +56,7 @@ jobs:
 
       - name: Deploy to Cloudflare Pages (app + /api Function)
         if: steps.secrets.outputs.ready == 'true'
-        run: npm run deploy -w @copra/pages -- --commit-hash="$GITHUB_SHA"
+        run: npm run upload -w @copra/pages -- --commit-hash="$GITHUB_SHA"
 
       - name: Set the admin key
         if: steps.secrets.outputs.ready == 'true' && env.ADMIN_KEY != ''

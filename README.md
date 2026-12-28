@@ -78,9 +78,15 @@ The app runs on the Cloudflare Pages project `copramonitoring`: **https://copram
 
 To deploy by hand, from the repo root after `npx wrangler login`:
 
-```sh
-npm run deploy   # build the app, apply D1 migrations, upload to Pages
-```
+| Command (repo root) | What it does |
+| --- | --- |
+| `npm run deploy` | Typecheck and test, apply D1 migrations, build the app, upload to Pages |
+| `npm run deploy:quick` | Same without typecheck and tests |
+| `npm run db:migrate` | Apply D1 migrations only |
+| `npm run deployments` | List Pages deployments |
+| `npm run logs` | Stream live logs from the production deployment |
+
+In `apps/pages` (or with `-w @copra/pages`): `build`, `upload` (upload an already built app), `deploy` (build + upload), `secret:admin-key` (set `ADMIN_KEY`), `secrets` (list secrets).
 
 `.github/workflows/deploy.yml` does the same on every push to main, after typecheck and tests, and sets the `ADMIN_KEY` Pages secret from the GitHub secret of the same name if there is one. It deploys nothing until the repository has these GitHub Actions secrets:
 

@@ -3,6 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "deploy": "wrangler pages deploy --force --project-name copramonitoring --branch main --commit-dirty=true"
+    "build": "npm run build -w web",
+    "upload": "wrangler pages deploy --force --project-name copramonitoring --branch main --commit-dirty=true",
+    "deploy": "npm run build && npm run upload",
+    "deployments": "wrangler pages deployment list --project-name copramonitoring",
+    "logs": "wrangler pages deployment tail --project-name copramonitoring",
+    "secret:admin-key": "wrangler pages secret put ADMIN_KEY --project-name copramonitoring",
+    "secrets": "wrangler pages secret list --project-name copramonitoring"
   }
 }
