@@ -104,8 +104,8 @@ describe('weekly summary page', () => {
     fixture.detectChanges();
     const cell = (label: string) => Array.from(el.querySelectorAll('table.sum tr')).find((r) => r.textContent?.includes(label))!.querySelectorAll('td')[0]!;
     // Paid to farmers is money out: red with ▼.
-    expect(cell('Paid to farmers').className).toBe('tone-bad');
-    expect(cell('Paid to farmers').querySelector('.cue')?.textContent).toBe('▼');
+    expect(cell('Money out to farmers').className).toBe('tone-bad');
+    expect(cell('Money out to farmers').querySelector('.cue')?.textContent).toBe('▼');
     // Copra bought is a plain count: no colour, no mark.
     expect(cell('Copra bought').className).toBe('');
     expect(cell('Copra bought').querySelector('.cue')).toBeNull();

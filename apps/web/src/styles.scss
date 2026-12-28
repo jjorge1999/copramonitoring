@@ -707,6 +707,18 @@ dl {
 .line.strong dd {
   font-weight: 800;
 }
+/* Money in is green and a loss is red, as on the dashboard cards. */
+.line dd.tone-good,
+.line dd.tone-bad {
+  color: var(--tone);
+}
+/* The one line that says how a sale earns. */
+.hint.earn {
+  padding: var(--s3) var(--s4);
+  border-radius: var(--r);
+  background: var(--green-soft);
+  color: var(--green-ink);
+}
 .warn,
 .error,
 .saved {

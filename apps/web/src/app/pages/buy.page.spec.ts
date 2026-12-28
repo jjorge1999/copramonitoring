@@ -155,7 +155,21 @@ describe('Home screen', () => {
     await fixture.whenStable();
     const tiles = Array.from(el.querySelectorAll('.tile')).map((t) => Array.from(t.querySelectorAll('span')).map((s) => s.textContent?.trim()).join(' '));
     expect(tiles).toEqual(['₱50,000.00 Cash on hand', '0 kg Copra on hand', '₱0.00 Advances owed', '₱0.00 Profit this month']);
-    expect(Array.from(el.querySelectorAll('.action')).map((a) => a.textContent?.trim())).toEqual(['Buy', 'Deliver', 'Cash out', 'Advance']);
+    expect(Array.from(el.querySelectorAll('.action')).map((a) => a.textContent?.trim())).toEqual(['Buy', 'Sell to buyer', 'Cash out', 'Advance']);
     expect(el.textContent).toContain('The numbers add up');
+  });
+
+  it("shows the owners this month's money in, money out and profit, and that unsold copra isn't counted yet", async () => {
+    const { fixture, el } = setup(HomePage);
+    await fixture.whenStable();
+    const month = el.querySelector('.month')!;
+    const lines = Array.from(month.querySelectorAll('.line')).map((l) => `${l.querySelector('dt')!.textContent!.trim()} ${l.querySelector('dd')!.textContent!.trim()}`);
+    expect(lines).toEqual([
+      'Money in: buyers paid +₱0.00',
+      'Money out: what that copra cost −₱0.00',
+      'Money out: trucking, loaders and other costs −₱0.00',
+      'Profit ₱0.00',
+    ]);
+    expect(month.textContent).toContain('is not counted yet. It earns when a buyer pays for the truck.');
   });
 });

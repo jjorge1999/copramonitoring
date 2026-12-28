@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { alerts, bigNumbers, buyPriceAt, holderBalance, live, manilaDate, runChecks, setting, stockSummary, weekStartFor, weeklySummary, type AlertKind } from '@copra/core';
+import { alerts, bigNumbers, manilaMonth, monthProfit, buyPriceAt, holderBalance, live, manilaDate, runChecks, setting, stockSummary, weekStartFor, weeklySummary, type AlertKind } from '@copra/core';
 import { BooksService } from '../core/books.service';
 import type { Key } from '../core/dict';
 import { dateTime, kg, perKg, pesos, weight } from '../core/format';
@@ -75,6 +75,23 @@ const ALERT_LINK: Record<AlertKind, string> = {
         }
       </section>
 
+      <!-- Owners: where the profit comes from, so buying never reads as all expense. -->
+      @if (month(); as m) {
+        <section class="card month">
+          <h2>{{ 'home.month' | t }}</h2>
+          <dl class="readback">
+            <div class="line"><dt>{{ 'home.m_in' | t }}</dt><dd class="tone-good">+{{ pesos(m.salesCents) }}</dd></div>
+            @if (m.interestCents) {
+              <div class="line"><dt>{{ 'home.m_interest' | t }}</dt><dd class="tone-good">+{{ pesos(m.interestCents) }}</dd></div>
+            }
+            <div class="line"><dt>{{ 'home.m_cost' | t }}</dt><dd>−{{ pesos(m.copraCostCents) }}</dd></div>
+            <div class="line"><dt>{{ 'home.m_other' | t }}</dt><dd>−{{ pesos(m.otherCents) }}</dd></div>
+            <div class="line strong"><dt>{{ 'home.m_profit' | t }}</dt><dd [class]="m.profitCents < 0 ? 'tone-bad' : 'tone-good'">{{ pesos(m.profitCents) }}</dd></div>
+          </dl>
+          <p class="hint">{{ 'home.m_stock' | t: { kg: weight(m.stockG), amount: pesos(m.stockValueCents) } }}</p>
+        </section>
+      }
+
       @for (h of toHandOver(); track h.id) {
         <a class="alert" [routerLink]="['/advance', h.id, 'sign']">{{ h.text }}</a>
       }
@@ -132,6 +149,8 @@ const ALERT_LINK: Record<AlertKind, string> = {
   `,
 })
 export class HomePage {
+  readonly pesos = pesos;
+  readonly weight = weight;
   /** The newest What's new section, shown once per change. */
   readonly news = signal<{ version: string; items: string[] } | null>(null);
   private readonly loadNewsNote = loadNews().then((s) => {
@@ -172,6 +191,23 @@ export class HomePage {
       { label: 'sum.received' as Key, value: pesos(w.receivedCents) },
       { label: 'sum.margin' as Key, value: pesos(w.marginCents) },
     ];
+  });
+
+  /** This month's money in and out, for the owners: income comes when a buyer pays for a truck. */
+  readonly month = computed(() => {
+    if (!this.session.isOwner()) return null;
+    const s = this.books.state();
+    const p = monthProfit(s, manilaMonth(new Date().toISOString()));
+    const st = stockSummary(s);
+    return {
+      salesCents: p.salesCents,
+      interestCents: p.interestCents,
+      copraCostCents: p.copraCostCents,
+      otherCents: p.haulingCents + p.loaderPayCents + p.expensesCents,
+      profitCents: p.profitCents,
+      stockG: st.onHandG,
+      stockValueCents: st.valueCents,
+    };
   });
 
   /** The latest buying tickets, newest first. */
