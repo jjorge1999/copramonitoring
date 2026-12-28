@@ -4,9 +4,10 @@ import { SessionService } from './core/session.service';
 import { phoneBackStepsBack } from './ui/back';
 
 /** Set up and unlocked, or sent to the right first step. */
-const signedIn: CanActivateFn = () => {
+export const signedIn: CanActivateFn = async () => {
   const s = inject(SessionService);
   const router = inject(Router);
+  await s.whenReady;
   if (s.device() && s.isSite()) return router.parseUrl('/tablet');
   // A visitor whose phone isn't set up sees what the app is first; a half-set-up phone goes on to its PIN.
   if (!s.device()) return router.parseUrl('/intro');
@@ -16,15 +17,28 @@ const signedIn: CanActivateFn = () => {
 };
 
 /** The shared site tablet: set up by Jomz, shows only the loader screens, no phone PIN. */
-const siteTablet: CanActivateFn = () => {
+const siteTablet: CanActivateFn = async () => {
   const s = inject(SessionService);
-  if (!s.device()) return inject(Router).parseUrl('/intro');
-  return s.isSite() ? true : inject(Router).parseUrl('/');
+  const router = inject(Router);
+  await s.whenReady;
+  if (!s.device()) return router.parseUrl('/intro');
+  return s.isSite() ? true : router.parseUrl('/');
 };
 
-const ownerOnly: CanActivateFn = () => {
+const ownerOnly: CanActivateFn = async () => {
   const s = inject(SessionService);
-  return s.isOwner() ? true : inject(Router).parseUrl('/');
+  const router = inject(Router);
+  await s.whenReady;
+  return s.isOwner() ? true : router.parseUrl('/');
+};
+
+/** The setup screens are for a phone that isn't set up yet; a set-up phone goes into the app. */
+export const notSetUp: CanActivateFn = async () => {
+  const s = inject(SessionService);
+  const router = inject(Router);
+  await s.whenReady;
+  if (s.device() && s.isSite()) return router.parseUrl('/tablet');
+  return s.device() && s.hasPin() ? router.parseUrl('/') : true;
 };
 
 /** Every screen: the phone's Back steps back inside a screen that is part-way through. */
@@ -34,7 +48,7 @@ function withPhoneBack(list: Routes): Routes {
 
 export const routes: Routes = [
   { path: 'intro', loadComponent: () => import('./pages/intro.page').then((m) => m.IntroPage) },
-  { path: 'welcome', loadComponent: () => import('./pages/welcome.page').then((m) => m.WelcomePage) },
+  { path: 'welcome', canActivate: [notSetUp], loadComponent: () => import('./pages/welcome.page').then((m) => m.WelcomePage) },
   { path: 'lock', loadComponent: () => import('./pages/lock.page').then((m) => m.LockPage) },
   { path: 'setup', canDeactivate: [phoneBackStepsBack], loadComponent: () => import('./pages/setup.page').then((m) => m.SetupPage) },
   { path: 'tablet', canActivate: [siteTablet], loadComponent: () => import('./pages/tablet.page').then((m) => m.TabletPage) },

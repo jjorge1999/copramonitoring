@@ -3,6 +3,7 @@
 The newest changes first, in plain words.
 
 ## December 28, evening
+- **No more picking a PIN again.** Opening the app sometimes asked you to pick a new PIN. Now it asks for your PIN once, or opens straight away.
 - **Even dashboard.** The cards are all the same size, and big amounts like ₱130,000.00 stay on one line. When millions come in, the cards line up one under another so every number stays easy to read.
 - **Feels like an app.** Tapping twice or pinching no longer zooms in, and pulling down no longer reloads the page. Scrolling works as before.
 - **What's new.** This list is now in the app: More, then What's new.
