@@ -11,5 +11,6 @@ export * from './workers';
 export * from './loaders';
 export * from './reports';
 export * from './summary';
+export * from './escpos';
 export * from './dashboard';
 export * from './commands';

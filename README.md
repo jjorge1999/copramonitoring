@@ -43,6 +43,12 @@ Not yet (per the plan): lots per bodega (waiting on how many bodegas there are),
 - **Large costs**: owners are told of any cost of ₱5,000 or more (Settings; 0 turns it off) made by someone else in the last 7 days.
 - **Monthly report for PCA** (owners, More): purchases, kilos, average moisture and price, sales per buyer, stock at the start and end of the month. The registration number is written on the printout by hand. Check the figures against the form PCA actually gives you.
 
+## What phase 5 adds
+
+- **Send to the family chat** (This week): the week as plain text through the phone's own share screen, or copied where there is none. No paid service.
+- **Print on the Bluetooth printer** (purchase ticket): for 58 mm ESC/POS thermal printers, Chrome on Android only, shown only where the phone can do it. Not yet tried on a real printer.
+- Text alerts sent by the app, a Bluetooth scale, more than one bodega and receipt photos are not built: see [docs/later.md](docs/later.md) for what each needs.
+
 ## Layout
 
 ```

@@ -723,6 +723,14 @@ export const DICT = {
     'Tan-awa ang form sa PCA: kopyaha dinhi ang mga numero ug isulat ang numero sa rehistro.',
   ],
 
+  // phase 5: share and Bluetooth printer
+  'share.send': ['Send to the family chat', 'Ipadala sa chat ng pamilya', 'Ipadala sa chat sa pamilya'],
+  'share.shared': ['Sent to the share screen.', 'Naipasa na.', 'Napasa na.'],
+  'share.copied': ['Copied. Paste it in the chat.', 'Nakopya na. I-paste sa chat.', 'Nakopya na. I-paste sa chat.'],
+  'share.failed': ['Could not share. Use Print instead.', 'Hindi naipadala. Gamitin ang Print.', 'Wala naipadala. Gamita ang Print.'],
+  'bt.print': ['Print on the Bluetooth printer', 'I-print sa Bluetooth printer', 'I-print sa Bluetooth printer'],
+  'bt.failed': ['The printer did not answer. Turn it on, or use Print.', 'Hindi sumagot ang printer. Buksan ito, o gamitin ang Print.', 'Wala motubag ang printer. Ablihi kini, o gamita ang Print.'],
+
   // errors
   'err.bad_input': ['Something typed is not right. Please check the numbers.', 'May maling nailagay. Suriin ang mga numero.', 'Naay sayop nga nasulat. Susiha ang mga numero.'],
   'err.not_allowed': ['Only the owners can do this.', 'Ang may-ari lang ang puwede dito.', 'Ang tag-iya ra ang mahimo ani.'],
