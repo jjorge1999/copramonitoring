@@ -1,8 +1,9 @@
-import { Component, computed, inject, input } from '@angular/core';
-import { advanceBalances } from '@copra/core';
+import { Component, computed, inject, input, signal } from '@angular/core';
+import { advanceBalances, escposReceipt, type ReceiptLine } from '@copra/core';
+import { bluetoothPrinterAvailable, printBluetooth } from '../core/bt-printer';
 import { BooksService } from '../core/books.service';
 import { dateTime, kg, perKg, pesos, pct } from '../core/format';
-import { TPipe } from '../core/i18n';
+import { I18n, TPipe } from '../core/i18n';
 import { nameOf } from '../core/names';
 import { TopBar } from '../ui/ui';
 
@@ -69,6 +70,12 @@ import { TopBar } from '../ui/ui';
         }
       }
       <button type="button" class="btn big no-print" (click)="print()">{{ 'common.print' | t }}</button>
+      @if (purchase() && btAvailable) {
+        <button type="button" class="btn big no-print" (click)="printBt()">{{ 'bt.print' | t }}</button>
+        @if (btError()) {
+          <p class="error no-print">{{ 'bt.failed' | t }}</p>
+        }
+      }
     </main>
   `,
 })
@@ -76,6 +83,9 @@ export class ReceiptPage {
   readonly kind = input.required<'purchase' | 'advance'>();
   readonly id = input.required<string>();
   private books = inject(BooksService);
+  private i18n = inject(I18n);
+  readonly btAvailable = bluetoothPrinterAvailable();
+  readonly btError = signal(false);
   readonly dateTime = dateTime;
   readonly kg = kg;
   readonly pesos = pesos;
@@ -96,5 +106,38 @@ export class ReceiptPage {
 
   print() {
     window.print();
+  }
+
+  /** The purchase ticket as plain lines for a 58 mm Bluetooth printer. */
+  ticketLines(): ReceiptLine[] {
+    const p = this.purchase();
+    if (!p) return [];
+    const t = (k: Parameters<I18n['t']>[0]) => this.i18n.t(k);
+    const lines: ReceiptLine[] = [
+      { left: `${t('receipt.ticket')} ${p.ticketNo}`, bold: true, center: true },
+      { left: dateTime(p.createdAt), center: true },
+      { left: '' },
+      { left: t('receipt.farmer'), right: this.name(p.farmerId) },
+      { left: t('buy.l_mode'), right: t(p.mode === 'pickup' ? 'buy.pickup' : 'buy.delivered') },
+      { left: t('buy.l_gross'), right: kg(p.grossG) },
+      { left: t('buy.l_moisture'), right: `${pct(p.moistureTenths)} -${pct(p.deductionBp / 10)}` },
+      { left: t('buy.l_net'), right: kg(p.netG) },
+      { left: t('buy.l_price'), right: perKg(p.priceCentsPerKg) },
+      { left: t('buy.l_amount'), right: pesos(p.amountCents) },
+    ];
+    if (p.advanceDeductedCents) lines.push({ left: t('buy.l_advance'), right: `-${pesos(p.advanceDeductedCents)}` });
+    lines.push({ left: t('buy.l_cash'), right: pesos(p.cashPaidCents), bold: true });
+    lines.push({ left: t('receipt.paid_by'), right: this.name(p.paidBy) });
+    if (p.voidedAt) lines.push({ left: this.i18n.t('list.voided', { why: p.voidReason ?? '' }), bold: true });
+    return lines;
+  }
+
+  async printBt() {
+    this.btError.set(false);
+    try {
+      await printBluetooth(escposReceipt(this.ticketLines()));
+    } catch {
+      this.btError.set(true);
+    }
   }
 }

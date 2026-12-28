@@ -2,6 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { addDays, handlerCash, manilaDate, manilaMonth, pcaSummary, previousMonth, setting, weekStartFor, weeklySummary } from '@copra/core';
 import { BooksService } from '../core/books.service';
+import { shareText } from '../core/bt-printer';
 import type { Key } from '../core/dict';
 import { date, kg, perKg, pesos, pct } from '../core/format';
 import { I18n, TPipe } from '../core/i18n';
@@ -98,6 +99,10 @@ interface Line {
         <p class="saved">{{ 'sum.checks_ok' | t }}</p>
       }
       <button type="button" class="btn big no-print" (click)="print()">{{ 'common.print' | t }}</button>
+      <button type="button" class="btn big no-print" (click)="share()">{{ 'share.send' | t }}</button>
+      @if (shared(); as r) {
+        <p class="no-print" [class.saved]="r !== 'failed'" [class.error]="r === 'failed'">{{ shareKey(r) | t }}</p>
+      }
       <a class="btn big no-print" routerLink="/pca">{{ 'pca.title' | t }}</a>
     </main>
   `,
@@ -148,6 +153,26 @@ export class SummaryPage {
 
   catKey(c: string): Key {
     return `cat.${c}` as Key;
+  }
+
+  readonly shared = signal<'shared' | 'copied' | 'failed' | null>(null);
+
+  /** This week as plain text, for the family's chat. */
+  shareTextNow(): string {
+    const a = this.s();
+    const out = [`${this.i18n.t('sum.title')}: ${this.i18n.t('sum.week', { from: date(a.weekStart), to: date(a.weekEnd) })}`];
+    for (const l of this.lines()) out.push(`${this.i18n.t(l.label)}: ${l.now}`);
+    for (const e of a.largeExpenses) out.push(`! ${this.i18n.t(this.catKey(e.category))} ${pesos(e.amountCents)} (${this.name(e.createdBy)})`);
+    if (a.checksFailing.length) out.push(`! ${this.i18n.t('sum.checks_off', { n: a.checksFailing.length })}`);
+    return out.join('\n');
+  }
+
+  shareKey(r: 'shared' | 'copied' | 'failed'): Key {
+    return `share.${r}`;
+  }
+
+  async share() {
+    this.shared.set(await shareText(this.shareTextNow()));
   }
 
   name(id: string): string {
