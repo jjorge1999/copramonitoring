@@ -485,6 +485,7 @@ export const DICT = {
   'setup.code_hint': ['Type this on the new phone within 24 hours. It works once.', 'Ilagay sa bagong telepono sa loob ng 24 oras. Isang beses lang.', 'Isulat sa bag-ong telepono sulod sa 24 oras. Kausa ra.'],
   'setup.remove_phone': ['Remove phone', 'Tanggalin ang telepono', 'Tangtangon ang telepono'],
   'setup.removed': ['removed', 'tinanggal', 'gitangtang'],
+  'setup.old_devices': ['Signed-out phones ({n})', 'Mga teleponong naka-sign out ({n})', 'Mga telepono nga naka-sign out ({n})'],
   'setup.add_person': ['Add a person', 'Magdagdag ng tao', 'Pagdugang og tawo'],
 
   // phase 2: roles, alerts, commands, checks, errors
