@@ -224,20 +224,22 @@ a {
     display: block;
   }
 }
-/* The home screen's extra room: only beside the side menu. Phones are unchanged. */
+/* The home screen's extra room: on an iPad or a computer. Phones are unchanged. */
 .home-more-room {
   display: none;
 }
-@media (min-width: 1000px) {
-  .with-rail .home-more-room {
+@media (min-width: 760px) {
+  .home-more-room {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--s4);
     align-items: stretch;
   }
-  .with-rail .home-more-room .card > .btn {
+  .home-more-room .card > .btn {
     margin-top: auto;
   }
+}
+@media (min-width: 1000px) {
   /* The side menu already has More. */
   .with-rail .home-more {
     display: none;
