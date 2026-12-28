@@ -363,6 +363,56 @@ describe('entries from the app', () => {
     expect(s.request).toHaveLength(0);
   });
 
+  it('lets only an owner erase an entry: it leaves the database, with a reason in the deletion log', async () => {
+    const nanay = await person('Nanay', 'owner');
+    const mgr = await person('Manager', 'manager');
+    const site = await person('Site', 'site');
+    const farmer = cmd('add_farmer', { name: 'Pedro Santos' });
+    const buyer = cmd('add_buyer', { name: 'Mill A' });
+    await call('POST', '/api/commands', { token: nanay.token, body: { commands: [cmd('cash_in', { category: 'capital_in', amountCents: 100_000_00 }), cmd('set_buy_price', { centsPerKg: 45_00 }), farmer, buyer] } });
+    const buy = cmd('purchase', { ticketNo: `${nanay.deviceCode}-000001`, farmerId: farmer.id, grossKg: 1000, moisturePct: 6, priceCentsPerKg: 45_00 });
+    const load = cmd('delivery_load', { ticketNo: `${nanay.deviceCode}-000002`, buyerId: buyer.id, loadedKg: 1000, haulingCents: 2_000_00 });
+    const supplies = cmd('cash_out', { category: 'supplies', amountCents: 300_00 });
+    await call('POST', '/api/commands', { token: nanay.token, body: { commands: [buy, load, supplies] } });
+    const before = (await call('GET', '/api/state', { token: nanay.token })).data.state as State;
+    const trucking = before.money_entry.find((e) => e.category === 'hauling')!;
+    const targets: [string, string][] = [
+      ['purchase', buy.id],
+      ['delivery', load.id],
+      ['money_entry', supplies.id],
+      ['money_entry', trucking.id],
+      ['advance', 'none'],
+      ['payslip', 'none'],
+      ['pay_adjustment', 'none'],
+    ];
+    // The manager and the site tablet are refused for every kind, by the server.
+    for (const [target, targetId] of targets) {
+      for (const who of [mgr, site]) {
+        const r = await call('POST', '/api/commands', { token: who.token, body: { commands: [cmd('erase', { target, targetId, reason: 'x' })] } });
+        expect(r.data.results[0], `${target}`).toMatchObject({ ok: false, error: 'not_allowed' });
+      }
+    }
+    // No reason, no delete.
+    const noWhy = await call('POST', '/api/commands', { token: nanay.token, body: { commands: [cmd('erase', { target: 'money_entry', targetId: supplies.id })] } });
+    expect(noWhy.data.results[0]).toMatchObject({ ok: false, error: 'bad_input' });
+    const r = await call('POST', '/api/commands', {
+      token: nanay.token,
+      body: { commands: [cmd('erase', { target: 'money_entry', targetId: supplies.id, reason: 'Typed twice' }), cmd('erase', { target: 'delivery', targetId: load.id, reason: 'Wrong buyer' }), cmd('erase', { target: 'purchase', targetId: buy.id, reason: 'Not ours' })] },
+    });
+    expect(r.data.results.map((x: any) => x.ok)).toEqual([true, true, true]);
+    const raw = (sql: string, ...args: unknown[]) => db.db.prepare(sql).all(...(args as never[])) as any[];
+    expect(raw('SELECT id FROM purchase')).toEqual([]);
+    expect(raw('SELECT id FROM delivery')).toEqual([]);
+    expect(raw("SELECT id FROM money_entry WHERE category <> 'capital_in'")).toEqual([]);
+    expect(raw('SELECT payload FROM command_log WHERE id = ?', buy.id)).toEqual([{ payload: '{}' }]);
+    expect(raw('SELECT table_name, reason FROM deletion_log ORDER BY deleted_at, id').map((x) => x.reason).sort()).toEqual(['Not ours', 'Typed twice', 'Wrong buyer']);
+    // Owners see the log; the manager's phone does not get it.
+    expect((await call('GET', '/api/state', { token: nanay.token })).data.state.deletion_log).toHaveLength(3);
+    expect((await call('GET', '/api/state', { token: mgr.token })).data.state.deletion_log).toEqual([]);
+    const after = (await call('GET', '/api/state', { token: nanay.token })).data.state as State;
+    expect(runChecks(after, new Date().toISOString()).filter((c) => !c.ok && c.level === 'error')).toEqual([]);
+  });
+
   it('treats a resent command as already done', async () => {
     const nanay = await person('Nanay', 'owner');
     const c = cmd('cash_in', { category: 'capital_in', amountCents: 500_00 });

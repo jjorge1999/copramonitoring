@@ -309,6 +309,33 @@ describe('Weekly pay sheet', () => {
   });
 });
 
+describe('Owners delete extra pay', () => {
+  it('erases an extra pay after a reason, so the week owes only the day rate again', async () => {
+    const { r, ben } = await books();
+    const today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+    r.run(SITE, 'time_log', { workerId: ben, type: 'in' }, `${today}T00:00:00.000Z`);
+    r.run(OWNER, 'pay_adjust', { workerId: ben, date: today, amountCents: 150_00, reason: 'Heavy truck' }, `${today}T00:30:00.000Z`);
+    const mgr = mount(PayPage, r.get(), MANAGER);
+    await until(mgr.fixture, () => !!mgr.el.textContent?.includes('Ben Cruz'));
+    expect(mgr.el.textContent).not.toContain('Extra ₱150.00');
+    TestBed.resetTestingModule();
+    const { fixture, el, state, submitted } = mount(PayPage, r.get(), OWNER);
+    await until(fixture, () => !!el.textContent?.includes('To pay now: ₱650.00'));
+    tap(el, '.pair button', 'Delete');
+    await until(fixture, () => !!el.textContent?.includes('This can’t be undone.'));
+    expect((Array.from(el.querySelectorAll('button.yes'))[0] as HTMLButtonElement).disabled).toBe(true);
+    const box = el.querySelector('input') as HTMLInputElement;
+    box.value = 'Was not heavy';
+    box.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    tap(el, 'button.yes', 'Yes, delete');
+    await until(fixture, () => !!el.textContent?.includes('To pay now: ₱500.00'));
+    expect(submitted[0]).toMatchObject({ type: 'erase', payload: { target: 'pay_adjustment', reason: 'Was not heavy' } });
+    expect(state().pay_adjustment).toHaveLength(0);
+    expect(state().deletion_log[0]).toMatchObject({ tableName: 'pay_adjustment', reason: 'Was not heavy' });
+  });
+});
+
 describe('Signing an advance with interest', () => {
   it('shows the interest, the yearly rate and the total before anyone signs', async () => {
     const r = runner(baseState());

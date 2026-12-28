@@ -288,7 +288,7 @@ describe('mistakes', () => {
     b.run(OWNER, 'advance_sign', { advanceId: adv, termsText: 'Borrows ₱1,000.00', borrowerSignature: SIG, ownerSignature: SIG }, t(2));
     const before = { cash: cashOnHand(b.state), stock: stockSummary(b.state).onHandG };
     const pid = b.run(MANAGER, 'purchase', { ticketNo: 'M1-000080', farmerId: pedro, grossKg: 100, moisturePct: 6, priceCentsPerKg: 45_00 }, t(3));
-    b.run(MANAGER, 'void', { target: 'purchase', targetId: pid, reason: 'wrong farmer' }, t(3, 2));
+    b.run(OWNER, 'void', { target: 'purchase', targetId: pid, reason: 'wrong farmer' }, t(3, 2));
     expect(cashOnHand(b.state)).toBe(before.cash);
     expect(stockSummary(b.state).onHandG).toBe(before.stock);
     expect(advanceBalances(b.state, t(3))[0]!.balanceCents).toBe(1_000_00);
@@ -296,12 +296,11 @@ describe('mistakes', () => {
     expect(failing(b)).toEqual([]);
   });
 
-  it('lets a manager mark only their own entries from today as a mistake', () => {
+  it('lets only owners mark a purchase as a mistake', () => {
     const { b, pedro } = setup();
     const pid = b.run(MANAGER, 'purchase', { ticketNo: 'M1-000090', farmerId: pedro, grossKg: 10, moisturePct: 6, priceCentsPerKg: 45_00 }, t(3));
-    expect(b.tryRun(MANAGER, 'void', { target: 'purchase', targetId: pid, reason: 'late' }, t(4))).toMatchObject({ ok: false, error: 'not_allowed' });
-    const own = b.run(OWNER, 'purchase', { ticketNo: 'A1-000091', farmerId: pedro, grossKg: 10, moisturePct: 6, priceCentsPerKg: 45_00 }, t(4));
-    expect(b.tryRun(MANAGER, 'void', { target: 'purchase', targetId: own, reason: 'x' }, t(4))).toMatchObject({ ok: false, error: 'not_allowed' });
+    // Even the manager's own entry from today: critical entries are the owners' to remove.
+    expect(b.tryRun(MANAGER, 'void', { target: 'purchase', targetId: pid, reason: 'typo' }, t(3, 2))).toMatchObject({ ok: false, error: 'not_allowed' });
     expect(b.tryRun(OWNER, 'void', { target: 'purchase', targetId: pid, reason: 'late' }, t(4)).ok).toBe(true);
   });
 

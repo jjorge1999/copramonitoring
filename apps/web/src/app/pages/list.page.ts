@@ -10,7 +10,6 @@ import {
   healthIndicators,
   holderBalances,
   live,
-  manilaDate,
   manilaMonth,
   monthProfit,
   previousMonth,
@@ -28,7 +27,7 @@ import { ReadBack, TopBar, errorKey } from '../ui/ui';
 type Kind = 'cash' | 'stock' | 'purchases' | 'deliveries' | 'advances' | 'profit' | 'health' | 'prices' | 'price_log' | 'deleted';
 
 /** Deleting goes in this order, so a payback goes before its advance. */
-const DELETE_ORDER = ['money_entry', 'purchase', 'delivery', 'advance'] as const;
+const DELETE_ORDER = ['money_entry', 'payslip', 'delivery', 'purchase', 'advance'] as const;
 
 interface Row {
   id: string;
@@ -38,8 +37,10 @@ interface Row {
   /** Extra detail shown only where there is room (iPad, computer), so a phone row stays short. */
   extra?: string;
   voided?: boolean;
-  /** Set when this person may mark the entry a mistake. */
-  voidTarget?: 'purchase' | 'delivery' | 'money_entry' | 'advance';
+  /** Set when this person (an owner) may delete the entry. */
+  voidTarget?: 'purchase' | 'delivery' | 'money_entry' | 'advance' | 'payslip';
+  /** What to delete when it is not the row itself (a pay line deletes its week's pay). */
+  targetId?: string;
   /** Set when something is still owed on this advance: opens Paid back. */
   payBack?: unknown[];
   link?: unknown[];
@@ -60,14 +61,18 @@ interface Row {
         <app-readback
           [sentence]="'del.sentence' | t: { n: picked().size }"
           [lines]="pickedLines()"
+          [warnings]="[noUndo()]"
           [yesLabel]="'del.yes' | t"
-          [error]="error()"
+          [error]="reason().trim() ? error() : ('del.need_why' | t)"
           [busy]="busy()"
+          [blocked]="!reason().trim()"
           (yes)="deletePicked()"
           (no)="step.set('list')"
         />
       } @else if (step() === 'done') {
-        <p class="saved">{{ 'del.done' | t: { n: deletedCount() } }}</p>
+        @if (deletedCount()) {
+          <p class="saved">{{ 'del.done' | t: { n: deletedCount() } }}</p>
+        }
         @for (f of failed(); track f) {
           <p class="error">{{ f }}</p>
         }
@@ -119,16 +124,6 @@ interface Row {
             @if (r.payBack) {
               <a class="btn small" [routerLink]="r.payBack">{{ 'pb.btn' | t }}</a>
             }
-            @if (r.voidTarget && !r.voided && !isOwner()) {
-              @if (voiding() === r.id) {
-                <div class="add-row">
-                  <input class="search" [placeholder]="'list.why' | t" [value]="reason()" (input)="reason.set($any($event.target).value)" />
-                  <button type="button" class="btn no" [disabled]="!reason().trim()" (click)="doVoid(r)">{{ 'list.mistake' | t }}</button>
-                </div>
-              } @else {
-                <button type="button" class="btn small" (click)="voiding.set(r.id); reason.set('')">{{ 'list.mistake' | t }}</button>
-              }
-            }
           </li>
         } @empty {
           <li>{{ 'list.empty' | t }}</li>
@@ -151,7 +146,6 @@ export class ListPage {
   private books = inject(BooksService);
   private session = inject(SessionService);
   private i18n = inject(I18n);
-  readonly voiding = signal<string | null>(null);
   readonly reason = signal('');
   readonly error = signal('');
 
@@ -190,12 +184,13 @@ export class ListPage {
 
   async deletePicked() {
     const rows = [...this.pickedRows()].sort((a, b) => DELETE_ORDER.indexOf(a.voidTarget as never) - DELETE_ORDER.indexOf(b.voidTarget as never));
-    const why = this.reason().trim() || this.i18n.t('del.default_why');
+    const why = this.reason().trim();
+    if (!why) return;
     this.busy.set(true);
     let done = 0;
     const failed: string[] = [];
     for (const r of rows) {
-      const res = await this.books.submit('void', { target: r.voidTarget, targetId: r.id, reason: why });
+      const res = await this.books.submit('erase', { target: r.voidTarget, targetId: r.targetId ?? r.id, reason: why });
       if (res.ok) done++;
       else failed.push(this.i18n.t('del.failed', { what: `${r.main} ${r.side}`.trim(), why: this.i18n.t(errorKey(res.error)) }));
     }
@@ -206,10 +201,11 @@ export class ListPage {
     this.step.set('done');
   }
 
-  private canVoid(createdBy: string, createdAt: string): boolean {
-    const me = this.session.me();
-    if (!me) return false;
-    return me.role === 'owner' || (createdBy === me.id && manilaDate(createdAt) === manilaDate(new Date().toISOString()));
+  readonly noUndo = computed(() => this.i18n.t('del.no_undo'));
+
+  /** Only owners delete (Jomz: critical entries are the owners' alone); the server refuses anyone else. */
+  private canVoid(_createdBy?: string, _createdAt?: string): boolean {
+    return this.isOwner();
   }
 
   readonly summary = computed(() => {
@@ -302,7 +298,15 @@ export class ListPage {
               sub: `${dateTime(e.date)} · ${who}`,
               extra: t('list.balance', { amount: pesos(l.runningCents) }),
               // A cash payback can go on its own; other linked lines go with their purchase, sale or advance.
-              voidTarget: !e.linkType || e.linkType === 'worker' || e.linkType === 'shareholder' || e.category === 'advance_repaid' ? (this.canVoid(e.createdBy, e.createdAt) ? 'money_entry' : undefined) : undefined,
+              // A cash line goes on its own, but a sale or purchase payment goes with its sale or purchase,
+              // and a week's pay line deletes that week's pay.
+              ...(!this.canVoid()
+                ? {}
+                : e.linkType === 'payslip'
+                  ? { voidTarget: 'payslip' as const, targetId: e.linkId! }
+                  : !e.linkType || e.linkType === 'worker' || e.linkType === 'shareholder' || e.category === 'advance_repaid' || (e.linkType === 'delivery' && e.category === 'hauling')
+                    ? { voidTarget: 'money_entry' as const }
+                    : {}),
             };
           });
       case 'stock':
@@ -410,12 +414,28 @@ export class ListPage {
     }
   });
 
-  /** What was deleted, newest first, with who deleted it, when and why. Owners only. */
+  /** The deletion log, newest first: what was deleted, by whom, when and why. Owners only. */
   private deletedRows(s: ReturnType<BooksService['state']>): Row[] {
     const t = (k: Key, p?: Record<string, string | number>) => this.i18n.t(k, p);
     const by = (r: { voidedAt: string | null; voidedBy: string | null; voidReason: string | null }) =>
       `${t('del.by', { name: nameOf(s, r.voidedBy), date: dateTime(r.voidedAt!) })}${r.voidReason ? ` · ${r.voidReason}` : ''}`;
     const out: (Row & { at: string })[] = [];
+    const kindKey: Record<string, Key> = {
+      purchase: 'del.k_purchase',
+      delivery: 'del.k_delivery',
+      advance: 'del.k_advance',
+      payslip: 'del.k_payslip',
+      pay_adjustment: 'del.k_pay_adjustment',
+    };
+    for (const l of s.deletion_log ?? [])
+      out.push({
+        id: l.id,
+        at: l.deletedAt,
+        main: `${kindKey[l.tableName] ? t(kindKey[l.tableName]) : t(`cat.${l.kind}` as Key)} · ${l.summary}`,
+        side: '',
+        sub: `${l.entryAt ? `${dateTime(l.entryAt)} · ` : ''}${t('del.by', { name: nameOf(s, l.deletedBy), date: dateTime(l.deletedAt) })} · ${l.reason}`,
+      });
+    // Entries marked a mistake before deleting erased them still show, as they were.
     for (const p of s.purchase.filter((x) => x.voidedAt))
       out.push({ id: p.id, at: p.voidedAt!, main: `${t('del.k_purchase')} · ${p.ticketNo} · ${nameOf(s, p.farmerId)}`, side: `${kg(p.grossG)} · ${pesos(p.amountCents)}`, sub: `${dateTime(p.createdAt)} · ${by(p)}` });
     for (const d of s.delivery.filter((x) => x.voidedAt))
@@ -445,11 +465,5 @@ export class ListPage {
       case 'tenths':
         return pct(h.value);
     }
-  }
-
-  async doVoid(r: Row) {
-    const res = await this.books.submit('void', { target: r.voidTarget, targetId: r.id, reason: this.reason().trim() });
-    this.error.set(res.ok ? '' : this.i18n.t(errorKey(res.error)));
-    this.voiding.set(null);
   }
 }
