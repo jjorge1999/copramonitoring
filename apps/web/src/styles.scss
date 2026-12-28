@@ -176,21 +176,107 @@ a {
   gap: var(--s4);
 }
 
-/* Lists, dashboards and the tablet get more room on an iPad and a computer.
-   Form screens keep a readable column, so one question still reads as one. */
+/* ---- wide screens --------------------------------------------------------
+   Phone: one column, as before.
+   iPad upright (760-999px): lists, dashboard and tablet use the whole width.
+   iPad sideways and computers (1000px up): a side menu on the left, a bar
+   across the top, and the page uses the room beside the menu. Form screens
+   keep a readable width so one question still reads as one. */
 @media (min-width: 760px) {
   body:has(.page.wide) {
-    --page-max: 760px;
+    --page-max: 960px;
   }
 }
-@media (min-width: 1100px) {
-  body:has(.page.wide) {
-    --page-max: 1040px;
+.rail {
+  display: none;
+}
+@media (min-width: 1000px) {
+  .shell.with-rail {
+    display: grid;
+    grid-template-columns: 15rem minmax(0, 1fr);
+    min-height: 100dvh;
   }
-  /* A plain form column is a little wider on a computer, so the sides don't look empty. */
-  :root {
-    --page-max: 640px;
+  .shell.with-rail .shell-main {
+    min-width: 0;
+    --page-max: 720px;
   }
+  .shell.with-rail .shell-main:has(.page.wide) {
+    --page-max: 1240px;
+  }
+  .rail {
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: var(--s4) var(--s3) var(--s4) max(var(--s3), env(safe-area-inset-left));
+    background: var(--surface);
+    border-right: 1px solid var(--line);
+  }
+}
+@media print {
+  .rail {
+    display: none !important;
+  }
+  .shell.with-rail {
+    display: block;
+  }
+}
+.rail-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3) var(--s4);
+  font-size: var(--t-lg);
+  font-weight: 800;
+  color: var(--ink);
+  text-decoration: none;
+}
+.rail-brand img {
+  border-radius: 10px;
+}
+.rail-group {
+  margin: var(--s4) var(--s3) var(--s1);
+  font-size: var(--t-sm);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.rail-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--tap);
+  padding: 0 var(--s3);
+  border-radius: var(--r-md, 12px);
+  font-weight: 650;
+  color: var(--ink);
+  text-decoration: none;
+}
+.rail-link:hover {
+  background: var(--surface-2);
+}
+.rail-link.on {
+  background: var(--green);
+  color: #fff;
+}
+.rail-count {
+  min-width: 1.6rem;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  background: var(--amber);
+  color: #fff;
+  font-size: var(--t-sm);
+  text-align: center;
+}
+.rail-who {
+  margin: auto var(--s3) 0;
+  padding-top: var(--s4);
+  color: var(--muted);
+  font-size: var(--t-sm);
 }
 
 /* No lone card leaving a hole: in any two-a-row grid, an odd last card fills the row. */

@@ -1,5 +1,8 @@
-import { Component, effect, inject, signal } from '@angular/core';
-import { Router, RouterOutlet } from '@angular/router';
+import { Component, computed, effect, inject, signal } from '@angular/core';
+import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { filter, map } from 'rxjs';
+import { Rail } from './ui/rail';
 import { BooksService } from './core/books.service';
 import { I18n } from './core/i18n';
 import { SessionService } from './core/session.service';
@@ -9,10 +12,15 @@ import { installAppFeel } from './core/app-feel';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet],
+  imports: [RouterOutlet, Rail],
   template: `
     @if (ready()) {
-      <router-outlet />
+      <div class="shell" [class.with-rail]="showRail()">
+        @if (showRail()) {
+          <app-rail />
+        }
+        <div class="shell-main"><router-outlet /></div>
+      </div>
     } @else {
       <p class="loading">…</p>
     }
@@ -24,6 +32,20 @@ export class App {
   readonly ready = signal(false);
 
   private router = inject(Router);
+  private path = toSignal(
+    this.router.events.pipe(
+      filter((e) => e instanceof NavigationEnd),
+      map((e) => (e as NavigationEnd).urlAfterRedirects.split(/[?#]/)[0]),
+    ),
+    { initialValue: '' },
+  );
+  /** The side menu (wide screens only, by CSS) shows inside the app, never on the setup, PIN, tablet or signing screens. */
+  readonly showRail = computed(() => {
+    const s = this.session;
+    const p = this.path();
+    if (!this.ready() || !p || !s.device() || s.isSite() || !s.hasPin() || !s.unlocked()) return false;
+    return !['/intro', '/welcome', '/lock', '/setup', '/tablet'].includes(p) && !p.startsWith('/sign');
+  });
 
   constructor() {
     document.documentElement.lang = inject(I18n).lang();
