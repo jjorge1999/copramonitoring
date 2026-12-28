@@ -591,9 +591,21 @@ export class TabletPage {
 
   // ---- manager screens --------------------------------------------------------
 
-  pickStaff(u: AppUser) {
+  async pickStaff(u: AppUser) {
     this.staffUser.set(u);
-    if (!this.books.state().pin.some((p) => p.id === u.id && p.kind === 'staff')) return this.show(this.i18n.t('tab.mgr_no_pin', { name: u.name }));
+    const hasPin = () => this.books.state().pin.some((p) => p.id === u.id && p.kind === 'staff');
+    // A tablet PIN set on a phone a moment ago may not have reached this tablet yet: look once more first.
+    if (!hasPin()) {
+      this.checking.set(true);
+      try {
+        await this.books.sync();
+      } catch {
+        /* offline: answer from what the tablet has */
+      } finally {
+        this.checking.set(false);
+      }
+    }
+    if (!hasPin()) return this.show(this.i18n.t('tab.mgr_no_pin', { name: u.name }));
     this.go('mgr_pin');
   }
 
