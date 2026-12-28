@@ -21,6 +21,8 @@ export class InstallService {
   private event: InstallPromptEvent | null = null;
   readonly canPrompt = signal(false);
   readonly installed = signal(false);
+  /** True once the site actually serves the Android app file (not the app page in its place). */
+  readonly apkReady = signal(false);
 
   constructor() {
     if (typeof window === 'undefined') return;
@@ -30,10 +32,22 @@ export class InstallService {
       this.event = e as InstallPromptEvent;
       this.canPrompt.set(true);
     });
+    void this.checkApk();
     window.addEventListener('appinstalled', () => {
       this.installed.set(true);
       this.canPrompt.set(false);
     });
+  }
+
+  /** The site falls back to the app page for a missing file, so look at what kind of file comes back. */
+  async checkApk(): Promise<void> {
+    try {
+      const r = await fetch(APK_URL, { method: 'HEAD', cache: 'no-store' });
+      const type = r.headers.get('content-type') ?? '';
+      this.apkReady.set(r.ok && !type.includes('text/html'));
+    } catch {
+      this.apkReady.set(false);
+    }
   }
 
   way(ua = navigator.userAgent): InstallWay {

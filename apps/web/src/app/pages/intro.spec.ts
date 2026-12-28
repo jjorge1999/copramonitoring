@@ -12,7 +12,7 @@ function mount(device: unknown, way: string) {
     providers: [
       provideRouter([]),
       { provide: SessionService, useValue: { device: signal(device) } },
-      { provide: InstallService, useValue: { way: () => way, isAndroid: () => way === 'prompt' || way === 'android', prompt: async () => true } },
+      { provide: InstallService, useValue: { way: () => way, isAndroid: () => way === 'prompt' || way === 'android', apkReady: signal(false), prompt: async () => true } },
     ],
   });
   TestBed.inject(I18n).setLang('en');

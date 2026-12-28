@@ -1,0 +1,89 @@
+name: Android app
+# Builds the Android app (a Trusted Web Activity made with Bubblewrap) that opens
+# https://copramonitoring.pages.dev with no browser bar. See android/README.md.
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: android
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Signing key
+        id: key
+        working-directory: android
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > android.keystore
+            echo "real=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No ANDROID_KEYSTORE_B64 / ANDROID_KEYSTORE_PASSWORD secrets yet: building with a throwaway key to check the build, publishing nothing. See android/README.md."
+            KEYSTORE_PASSWORD="throwaway-$RANDOM$RANDOM"
+            echo "::add-mask::$KEYSTORE_PASSWORD"
+            keytool -genkeypair -keystore android.keystore -alias copra -keyalg RSA -keysize 2048 \
+              -validity 3650 -dname "CN=Copra test" -storepass "$KEYSTORE_PASSWORD" -keypass "$KEYSTORE_PASSWORD" >/dev/null
+            echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "real=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build the APK with Bubblewrap
+        working-directory: android
+        env:
+          BUBBLEWRAP_KEYSTORE_PASSWORD: ${{ env.KEYSTORE_PASSWORD }}
+          BUBBLEWRAP_KEY_PASSWORD: ${{ env.KEYSTORE_PASSWORD }}
+        run: |
+          npm install -g @bubblewrap/cli@1
+          mkdir -p ~/.bubblewrap
+          printf '{"jdkPath":"%s","androidSdkPath":"%s"}' "$JAVA_HOME" "$ANDROID_HOME" > ~/.bubblewrap/config.json
+          # Each build gets a higher version, so an installed app updates in place.
+          jq --argjson c "$GITHUB_RUN_NUMBER" '.appVersionCode = $c | .appVersionName = "1.0.\($c)" | .appVersion = "1.0.\($c)"' \
+            twa-manifest.json > m.json && mv m.json twa-manifest.json
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          bubblewrap update --skipVersionUpgrade --manifest=./twa-manifest.json
+          bubblewrap build --skipPwaValidation --manifest=./twa-manifest.json
+          ls -la *.apk
+          cp app-release-signed.apk copra.apk
+
+      - name: assetlinks.json for this key
+        working-directory: android
+        run: |
+          fp=$(keytool -list -v -keystore android.keystore -alias copra -storepass "$KEYSTORE_PASSWORD" | awk '/SHA256:/{print $2; exit}')
+          test -n "$fp"
+          jq -n --arg fp "$fp" '[{relation:["delegate_permission/common.handle_all_urls"],target:{namespace:"android_app",package_name:"dev.pages.copramonitoring",sha256_cert_fingerprints:[$fp]}}]' > assetlinks.json
+          cat assetlinks.json
+          rm -f android.keystore
+
+      - name: Publish to the android-latest release and redeploy the site
+        if: steps.key.outputs.real == 'true'
+        working-directory: android
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view android-latest >/dev/null 2>&1 || \
+            gh release create android-latest --title "Android app (latest)" --notes "The Copra Android app. Download it from the app's own site: https://copramonitoring.pages.dev/copra.apk" --latest=false
+          gh release upload android-latest copra.apk assetlinks.json --clobber
+          gh workflow run deploy.yml --ref main

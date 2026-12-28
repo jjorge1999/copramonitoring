@@ -58,8 +58,9 @@ export class InstallPanel {
   /** Whether this phone is already set up, so we can say what carries over. */
   readonly signedIn = input(false);
   /** The Android app file is offered only where it was built (see the Android workflow). */
-  readonly apkReady = input(false);
+  /** Shown only once the site serves the Android app file; a page can force it for tests. */
+  readonly apkReady = input<boolean | null>(null);
   readonly apk = APK_URL;
   readonly way = computed(() => this.install.way());
-  readonly showApk = computed(() => this.apkReady() && this.install.isAndroid());
+  readonly showApk = computed(() => (this.apkReady() ?? this.install.apkReady()) && this.install.isAndroid());
 }
