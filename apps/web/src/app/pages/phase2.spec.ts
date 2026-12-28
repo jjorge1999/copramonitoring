@@ -152,15 +152,49 @@ describe('Site tablet', () => {
     await until(fixture, () => !!el.textContent?.includes('Time in saved at'));
     expect(submitted.at(-1)).toEqual({ type: 'time_log', payload: { workerId: ben, type: 'in' } });
 
-    // Next time Ben comes back: Lunch, Short break and Time out are offered, and My record shows the week.
+    // Next time Ben comes back he is on the site: no PIN for Lunch, Short break or Back to work.
     tap(el, 'button', 'OK');
     await until(fixture, () => !!el.textContent?.includes('Working since'));
     tap(el, 'button.loader-tile', 'Ben Cruz');
-    await until(fixture, () => !!el.textContent?.includes('enter your PIN'));
-    await typePin(fixture, el, PIN);
     await until(fixture, () => !!el.querySelector('button.tap-btn'));
+    expect(el.textContent).not.toContain('enter your PIN');
+    expect(el.querySelector('.today-times')?.textContent).toMatch(/^Time in \d/);
     const taps = Array.from(el.querySelectorAll('button.tap-btn')).map((b) => b.textContent?.trim());
     expect(taps).toEqual(['Lunch', 'Short break', 'Time out']);
+    expect(el.querySelector('button.tap-btn.main')?.textContent?.trim()).toBe('Lunch');
+    tap(el, 'button.tap-btn', 'Lunch');
+    await until(fixture, () => !!el.textContent?.includes('Lunch saved at'));
+    expect(submitted.at(-1)).toEqual({ type: 'time_log', payload: { workerId: ben, type: 'lunch' } });
+
+    // Back from lunch: one tap, with Back to work as the big button.
+    tap(el, 'button', 'OK');
+    await until(fixture, () => !!el.querySelector('button.loader-tile'));
+    tap(el, 'button.loader-tile', 'Ben Cruz');
+    await until(fixture, () => !!el.querySelector('button.tap-btn.main'));
+    expect(el.querySelector('button.tap-btn.main')?.textContent?.trim()).toBe('Back to work');
+    tap(el, 'button.tap-btn', 'Back to work');
+    await until(fixture, () => !!el.textContent?.includes('Back to work saved at'));
+
+    // Time out asks for the PIN first, then saves.
+    tap(el, 'button', 'OK');
+    await until(fixture, () => !!el.querySelector('button.loader-tile'));
+    tap(el, 'button.loader-tile', 'Ben Cruz');
+    await until(fixture, () => !!el.querySelector('button.tap-btn.main'));
+    expect(el.querySelector('button.tap-btn.main')?.textContent?.trim()).toBe('Time out'); // lunch is done
+    tap(el, 'button.tap-btn', 'Time out');
+    await until(fixture, () => !!el.textContent?.includes('enter your PIN'));
+    expect(submitted.at(-1)?.payload).toMatchObject({ type: 'back' });
+    await typePin(fixture, el, PIN);
+    await until(fixture, () => !!el.textContent?.includes('Time out saved at'));
+    expect(submitted.at(-1)).toEqual({ type: 'time_log', payload: { workerId: ben, type: 'out' } });
+
+    // My record asks for the PIN too, and shows the week.
+    tap(el, 'button', 'OK');
+    await until(fixture, () => !!el.querySelector('button.loader-tile'));
+    tap(el, 'button.loader-tile', 'Ben Cruz');
+    await until(fixture, () => !!el.textContent?.includes('enter your PIN')); // timed out: off again
+    await typePin(fixture, el, PIN);
+    await until(fixture, () => !!el.querySelector('button.tap-btn'));
     tap(el, 'button', 'My record');
     await until(fixture, () => !!el.textContent?.includes('Days worked'));
     expect(el.textContent).toContain('₱500.00'); // pay so far and the rate
