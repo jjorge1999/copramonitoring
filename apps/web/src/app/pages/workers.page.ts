@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { LOADER_PAY_TYPES, acceptedRateAt, manilaDate, openRate, payWeekOf, setting, workDays, workerPay, workerRemoveBlock, type LoaderPayType, type PayType, type Worker, type WorkerRate } from '@copra/core';
+import { LOADER_PAY_TYPES, acceptedRateAt, manilaDate, openRate, payWeekOf, setting, workDays, workerPay, workerRemoveBlock, type LoaderPayType, type RemoveBlock, type PayType, type Worker, type WorkerRate } from '@copra/core';
 import type { Key } from '../core/dict';
 import { acceptKey, acceptRate, rateQuestionKey, rateText } from '../core/pay-text';
 import { BooksService } from '../core/books.service';
@@ -75,6 +75,16 @@ type Mode = 'list' | 'add' | 'accept' | 'rate' | 'remove';
         }
 
         @case ('remove') {
+          @if (block()) {
+            <section class="card blocked">
+              <p class="sentence">{{ 'people.cant_remove' | t: { name: worker()?.name ?? '' } }}</p>
+              <p>{{ blockText() }}</p>
+              @if (block() === 'pay_owed') {
+                <a class="btn primary big" routerLink="/pay">{{ 'people.go_pay' | t: { name: worker()?.name ?? '' } }}</a>
+              }
+              <button type="button" class="btn big" (click)="mode.set('list')">{{ 'common.back' | t }}</button>
+            </section>
+          } @else {
           <app-readback
             [sentence]="'people.remove_worker' | t: { name: worker()?.name ?? '' }"
             [error]="error()"
@@ -83,6 +93,7 @@ type Mode = 'list' | 'add' | 'accept' | 'rate' | 'remove';
             (yes)="saveRemove()"
             (no)="mode.set('list')"
           />
+          }
         }
 
         @case ('add') {
@@ -203,11 +214,24 @@ export class WorkersPage {
   startRemove(w: Worker) {
     this.resetForm();
     this.worker.set(w);
-    // Say up front when the worker can't be removed yet, and why.
-    const block = workerRemoveBlock(this.books.state(), w.id, new Date().toISOString());
-    if (block) this.error.set(this.i18n.t(errorKey(block)));
+    // Say up front when the worker can't be removed yet, and why, in place of a
+    // Remove button that could only fail.
+    this.block.set(workerRemoveBlock(this.books.state(), w.id, new Date().toISOString()));
     this.mode.set('remove');
   }
+
+  /** Why the worker on screen can't be removed yet, or null when they can. */
+  readonly block = signal<RemoveBlock | null>(null);
+  readonly blockText = computed(() => {
+    const b = this.block();
+    const w = this.worker();
+    if (!b || !w) return '';
+    if (b === 'pay_owed') {
+      const due = workerPay(this.books.state(), new Date().toISOString()).find((x) => x.worker.id === w.id)?.dueCents ?? 0;
+      return this.i18n.t(w.kind === 'hauler' ? 'people.owed_hauling' : 'people.owed_days', { name: w.name, amount: pesos(due) });
+    }
+    return this.i18n.t(errorKey(b));
+  });
 
   async saveRemove() {
     if (this.busy()) return;
@@ -272,6 +296,7 @@ export class WorkersPage {
 
   private resetForm() {
     this.error.set('');
+    this.block.set(null);
     this.kind.set(null);
     this.name.set('');
     this.nameDone.set(false);

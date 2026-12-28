@@ -3,6 +3,7 @@
 The newest changes first, in plain words.
 
 ## December 28, evening
+- **Removing a worker.** When someone can't be removed yet, the app now says so plainly and why, instead of a Remove button that does nothing. A hauler or loader still owed pay shows how much, with a **Pay now** button; pay them, then remove.
 - **Tablet PIN.** The tablet has its own PIN, separate from your phone PIN. Set it on your phone: More, then Settings, then **Set my PIN for the site tablet**. The tablet now picks it up right away.
 - **Update now.** In More, then Settings, the App version card shows which version your phone has. Tap **Update now** to get the newest one straight away.
 - **Android app.** In More there is now an Android app card on every phone. It's for Android phones only; on an iPhone or iPad, keep using Copra from the home screen.

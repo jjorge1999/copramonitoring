@@ -104,8 +104,11 @@ describe('removing a farmer', () => {
     const s = applyChanges(b.state, (applyCommand(b.state, { id: 'cmd-pp-adv', type: 'advance_create', at: new Date().toISOString(), payload: { partyType: 'farmer', partyId: b.pedro, amountCents: 1_000_00, dueDate: '2099-01-01', repayment: 'cash' } }, OWNER, null) as any).changes);
     const { el, press, state } = mount(FarmerPage, s, OWNER, { id: b.pedro });
     await press('Remove Pedro Santos');
+    expect(el.textContent).toContain('Pedro Santos can’t be removed yet.');
     expect(el.textContent).toContain('still have an advance that is not finished');
-    await press('Remove Pedro Santos');
+    // No Remove button that could only fail: just Back.
+    await expect(press('Remove Pedro Santos')).rejects.toThrow('no button');
+    await press('Back');
     expect(state().farmer[0]!.removedAt).toBeNull();
   });
 });
@@ -123,5 +126,19 @@ describe('removing a worker', () => {
     expect(el.textContent).toContain('Removed by Mang Ramon');
     await press('Bring back');
     expect(submitted).toEqual(['remove_worker', 'restore_worker']);
+  });
+
+  it('says a hauler still owed hauling pay can’t be removed yet, with the amount and a way to pay', async () => {
+    const b = start();
+    const s = { ...b.state, purchase: [{ id: 'p-1', haulerId: b.rudy, grossG: 500_000, haulCents: 100_00, voidedAt: null } as any] };
+    const { el, press, submitted } = mount(WorkersPage, s, MANAGER);
+    await press('Remove Rudy');
+    expect(el.textContent).toContain('Rudy can’t be removed yet.');
+    expect(el.textContent).toContain('Rudy is still owed ₱100.00 for hauling. Pay Rudy on the pay sheet first, then remove.');
+    const pay = Array.from(el.querySelectorAll('a')).find((a) => a.textContent?.includes('Pay Rudy now'));
+    expect(pay?.getAttribute('href')).toBe('/pay');
+    await expect(press('Remove Rudy')).rejects.toThrow('no button');
+    await press('Back');
+    expect(submitted).toEqual([]);
   });
 });
