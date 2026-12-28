@@ -81,6 +81,16 @@ An owner removes a farmer from the farmer's page (Remove, then one Yes). The own
 
 Dashboard cards always show the whole amount, to the centavo. A long amount shrinks to fit its card; when it would get too small to read on half a row (millions on a phone), that card takes the whole row. On This week, a phone puts each row's name above its two amounts, and the amounts shrink to fit. Nothing is cut off or scrolled sideways.
 
+## Small behaviours that protect the books
+
+- A second tap on Yes within a few seconds is the same entry, not a second one.
+- An entry made while the phone is sending others goes out right after, not 30 seconds later.
+- The phone's Back button (Android) on a screen with steps goes back one step, like the ‹ at the top, instead of leaving and losing what was typed.
+- Declining a request asks once more, since it can't be undone.
+- An entry the server refused shows which one it was (ticket, person, kilos, amount) and what to do.
+- Leaving a setting box without changing it saves nothing.
+- On an iPhone, the number keypad has no Enter key, so the question scrolls to the top when it opens and its Next button sits above the keypad.
+
 ## Layout
 
 ```

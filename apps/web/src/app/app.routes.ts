@@ -1,6 +1,7 @@
 import { inject } from '@angular/core';
 import { Router, type CanActivateFn, type Routes } from '@angular/router';
 import { SessionService } from './core/session.service';
+import { phoneBackStepsBack } from './ui/back';
 
 /** Set up and unlocked, or sent to the right first step. */
 const signedIn: CanActivateFn = () => {
@@ -24,15 +25,20 @@ const ownerOnly: CanActivateFn = () => {
   return s.isOwner() ? true : inject(Router).parseUrl('/');
 };
 
+/** Every screen: the phone's Back steps back inside a screen that is part-way through. */
+function withPhoneBack(list: Routes): Routes {
+  return list.map((r) => ({ ...r, canDeactivate: [...(r.canDeactivate ?? []), phoneBackStepsBack] }));
+}
+
 export const routes: Routes = [
   { path: 'welcome', loadComponent: () => import('./pages/welcome.page').then((m) => m.WelcomePage) },
   { path: 'lock', loadComponent: () => import('./pages/lock.page').then((m) => m.LockPage) },
-  { path: 'setup', loadComponent: () => import('./pages/setup.page').then((m) => m.SetupPage) },
+  { path: 'setup', canDeactivate: [phoneBackStepsBack], loadComponent: () => import('./pages/setup.page').then((m) => m.SetupPage) },
   { path: 'tablet', canActivate: [siteTablet], loadComponent: () => import('./pages/tablet.page').then((m) => m.TabletPage) },
   {
     path: '',
     canActivate: [signedIn],
-    children: [
+    children: withPhoneBack([
       { path: '', loadComponent: () => import('./pages/home.page').then((m) => m.HomePage) },
       { path: 'buy', loadComponent: () => import('./pages/buy.page').then((m) => m.BuyPage) },
       { path: 'deliver', loadComponent: () => import('./pages/deliver.page').then((m) => m.DeliverPage) },
@@ -57,7 +63,7 @@ export const routes: Routes = [
       { path: 'checks', loadComponent: () => import('./pages/checks.page').then((m) => m.ChecksPage) },
       { path: 'settings', loadComponent: () => import('./pages/settings.page').then((m) => m.SettingsPage) },
       { path: 'receipt/:kind/:id', loadComponent: () => import('./pages/receipt.page').then((m) => m.ReceiptPage) },
-    ],
+    ]),
   },
   { path: '**', redirectTo: '' },
 ];

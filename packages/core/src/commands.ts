@@ -935,8 +935,6 @@ const handlers: Record<CommandType, Handler> = {
   fix_time(state, cmd, p, actor, serverNow) {
     const worker = loaderById(state, id(p, 'workerId')!);
     const type = oneOf(p, 'type', TIME_TYPES);
-    // A removed loader can still tap out of a day they started before the remove.
-    if (isRemoved(worker, cmd.at) && type !== 'out') fail('removed', 'worker');
     const date = text(p, 'date', 10)!;
     const time = text(p, 'time', 5)!;
     if (!isDateString(date)) fail('bad_input', 'date');
@@ -944,6 +942,8 @@ const handlers: Record<CommandType, Handler> = {
     const at = new Date(`${date}T${time}:00+08:00`).toISOString();
     if (Date.parse(at) > Date.parse(cmd.at)) fail('bad_input', 'time');
     if (Date.parse(cmd.at) - Date.parse(at) > 31 * 86400000) fail('bad_input', 'date');
+    // Fixing a day from before the loader was removed is fine; a later day is not.
+    if (isRemoved(worker, at) && type !== 'out') fail('removed', 'worker');
     if (dayPaid(state, worker.id, date)) fail('week_paid');
     if (type === 'in' && !acceptedRateAt(state, worker.id, at)) fail('rate_not_accepted');
     return [timeLogRow(cmd, '', worker.id, type, at, actor.userId, text(p, 'note', 200)!, actor, serverNow)];

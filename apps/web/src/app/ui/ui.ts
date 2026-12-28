@@ -1,4 +1,5 @@
-import { Component, ElementRef, afterNextRender, computed, input, model, output, signal, viewChild } from '@angular/core';
+import { Component, DestroyRef, ElementRef, afterNextRender, computed, effect, input, model, output, signal, viewChild } from '@angular/core';
+import { StepBackService } from './back';
 import { Location } from '@angular/common';
 import { inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -26,6 +27,19 @@ export class TopBar {
   /** When set, Back calls this instead of going to the previous page (used for steps inside one screen). */
   back = input<(() => void) | null>(null);
   private location = inject(Location);
+
+  constructor() {
+    // The phone's Back does the same as this one while a screen is part-way through.
+    const steps = inject(StepBackService);
+    let mine: (() => void) | null = null;
+    effect(() => {
+      mine = this.back();
+      steps.current = mine;
+    });
+    inject(DestroyRef).onDestroy(() => {
+      if (steps.current === mine) steps.current = null;
+    });
+  }
   goBack() {
     const fn = this.back();
     if (fn) fn();
@@ -45,6 +59,7 @@ export class TopBar {
           class="num"
           type="text"
           inputmode="decimal"
+          enterkeyhint="next"
           autocomplete="off"
           [value]="text()"
           (input)="onInput($any($event.target).value)"
@@ -71,7 +86,12 @@ export class NumberInput {
     afterNextRender(() => {
       const v = this.value();
       if (v != null) this.text.set(String(v));
-      this.box()?.nativeElement.focus();
+      const box = this.box()?.nativeElement;
+      box?.focus();
+      // The iPhone's number keypad has no Enter key and covers the bottom of the
+      // screen, so once it is up, bring the question to the top: its Next button
+      // then sits just under the box, above the keypad.
+      setTimeout(() => box?.closest('.q')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }), 350);
     });
   }
 
