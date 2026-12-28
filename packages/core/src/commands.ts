@@ -133,7 +133,8 @@ export type ErrorCode =
   | 'removed'
   | 'has_advance'
   | 'pay_owed'
-  | 'on_site';
+  | 'on_site'
+  | 'copra_on_truck';
 
 export type ApplyResult = { ok: true; changes: Change[] } | { ok: false; error: ErrorCode; detail?: string };
 
@@ -869,6 +870,7 @@ const handlers: Record<CommandType, Handler> = {
       }
     }
     if (target === 'purchase') {
+      if (!stockSummary(state).wentNegative && stockSummary({ ...state, purchase: state.purchase.filter((x) => x.id !== targetId) }).wentNegative) fail('copra_on_truck');
       for (const e of entries.filter((e) => e.linkType === 'purchase' && e.linkId === targetId)) changes.push({ table: 'money_entry', op: 'update', row: { id: e.id, ...v } });
       for (const r of live(state.advance_repayment).filter((r) => r.purchaseId === targetId)) changes.push({ table: 'advance_repayment', op: 'update', row: { id: r.id, ...v } });
     }
@@ -964,6 +966,8 @@ const handlers: Record<CommandType, Handler> = {
     const repaymentsOf = (moneyEntryId: string) => state.advance_repayment.filter((r) => r.moneyEntryId === moneyEntryId);
     const updates: Change[] = [];
     if (target === 'purchase') {
+      // Copra already loaded onto a truck can't lose its purchase: the books would show more sold than bought.
+      if (!stockSummary(state).wentNegative && stockSummary({ ...state, purchase: state.purchase.filter((x) => x.id !== targetId) }).wentNegative) fail('copra_on_truck');
       for (const r of state.advance_repayment.filter((r) => r.purchaseId === targetId)) del('advance_repayment', r.id);
       for (const e of linked('purchase', targetId)) del('money_entry', e.id);
     }
