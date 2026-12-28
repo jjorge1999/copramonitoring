@@ -29,6 +29,7 @@ type Mode = 'menu' | 'load' | 'slip' | 'plan';
         @switch (mode()) {
           @case ('menu') {
             <p class="hint">{{ 'deliver.on_hand' | t: { kg: weight(onHandG()) } }}</p>
+            <p class="hint">{{ 'deliver.menu_hint' | t }}</p>
             @for (d of loaded(); track d.id) {
               <button type="button" class="btn big primary" (click)="startSlip(d)">
                 {{ 'deliver.slip_for' | t: { buyer: nameOf(d.buyerId), kg: weight(d.loadedG ?? 0) } }}
@@ -65,6 +66,7 @@ type Mode = 'menu' | 'load' | 'slip' | 'plan';
           @case ('slip') {
             @switch (step()) {
               @case ('kg') {
+                <p class="hint earn">{{ 'deliver.earn_hint' | t }}</p>
                 <app-number [label]="'deliver.buyer_kg' | t" unit="kg" [(value)]="buyerKg" (enter)="buyerKg() && step.set('moisture')" />
                 <button type="button" class="btn primary big" [disabled]="!buyerKg()" (click)="step.set('moisture')">{{ 'common.next' | t }}</button>
               }
