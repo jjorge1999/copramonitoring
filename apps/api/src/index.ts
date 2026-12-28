@@ -1,0 +1,300 @@
+/**
+ * Copra monitoring API (Cloudflare Worker + D1).
+ *
+ *   POST /api/enroll                 one-time setup code → device token
+ *   GET  /api/state                  the whole book for the app (device token)
+ *   POST /api/commands               entries from the app's outbox (device token)
+ *   /api/admin/...                   Jomz's setup screen (X-Admin-Key)
+ */
+import { applyChanges, applyCommand, COMMAND_TYPES, type Actor, type Change, type CommandEnvelope, type Role, type State } from '@copra/core';
+import { auditFor, changeStatement, loadState } from './db.ts';
+import { canonicalJson, randomDigits, randomToken, sameText, sha256Hex } from './crypto.ts';
+
+export interface Env {
+  DB: D1Database;
+  ADMIN_KEY?: string;
+  ALLOWED_ORIGIN?: string;
+}
+
+interface DeviceRow {
+  id: string;
+  user_id: string;
+  code: string;
+  role: Role;
+  name: string;
+  revoked_at: string | null;
+  disabled_at: string | null;
+}
+
+const ENROLL_CODE_HOURS = 24;
+const ENROLL_TRIES_PER_HOUR = 10;
+const MAX_COMMANDS = 50;
+const MAX_BODY = 2_000_000;
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+  ) {
+    super(code);
+  }
+}
+
+function json(data: unknown, status = 200, headers: HeadersInit = {}): Response {
+  return new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
+}
+
+function cors(env: Env, req: Request): Record<string, string> {
+  const origin = req.headers.get('origin');
+  const allowed = (env.ALLOWED_ORIGIN ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (!origin || !allowed.includes(origin)) return {};
+  return {
+    'access-control-allow-origin': origin,
+    'access-control-allow-headers': 'authorization, content-type, x-admin-key',
+    'access-control-allow-methods': 'GET, POST, OPTIONS',
+    'access-control-max-age': '86400',
+    vary: 'origin',
+  };
+}
+
+async function body(req: Request): Promise<Record<string, unknown>> {
+  const len = Number(req.headers.get('content-length') ?? 0);
+  if (len > MAX_BODY) throw new HttpError(413, 'too_large');
+  const text = await req.text();
+  if (text.length > MAX_BODY) throw new HttpError(413, 'too_large');
+  try {
+    const v = JSON.parse(text);
+    if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error();
+    return v as Record<string, unknown>;
+  } catch {
+    throw new HttpError(400, 'bad_json');
+  }
+}
+
+async function device(env: Env, req: Request): Promise<DeviceRow> {
+  const auth = req.headers.get('authorization') ?? '';
+  const m = /^Bearer ([A-Za-z0-9_-]{20,100})$/.exec(auth);
+  if (!m) throw new HttpError(401, 'no_token');
+  const row = await env.DB.prepare(
+    `SELECT d.id, d.user_id, d.code, d.revoked_at, u.role, u.name, u.disabled_at
+       FROM device d JOIN app_user u ON u.id = d.user_id WHERE d.token_hash = ?`,
+  )
+    .bind(await sha256Hex(m[1]!))
+    .first<DeviceRow>();
+  if (!row || row.revoked_at || row.disabled_at) throw new HttpError(401, 'device_not_allowed');
+  return row;
+}
+
+function admin(env: Env, req: Request) {
+  const key = req.headers.get('x-admin-key') ?? '';
+  if (!env.ADMIN_KEY || env.ADMIN_KEY.length < 16 || !sameText(key, env.ADMIN_KEY)) throw new HttpError(401, 'not_admin');
+}
+
+// ---- device routes -------------------------------------------------------
+
+async function enroll(env: Env, req: Request): Promise<Response> {
+  const b = await body(req);
+  const ip = req.headers.get('cf-connecting-ip') ?? 'unknown';
+  const now = new Date();
+  const hourAgo = new Date(now.getTime() - 3600_000).toISOString();
+  const tries = await env.DB.prepare('SELECT COUNT(*) AS n FROM enroll_attempt WHERE ip = ? AND at > ?').bind(ip, hourAgo).first<{ n: number }>();
+  if ((tries?.n ?? 0) >= ENROLL_TRIES_PER_HOUR) throw new HttpError(429, 'too_many_tries');
+  await env.DB.prepare('INSERT INTO enroll_attempt (ip, at) VALUES (?, ?)').bind(ip, now.toISOString()).run();
+
+  const code = typeof b['code'] === 'string' ? b['code'].replace(/\D/g, '') : '';
+  if (code.length !== 8) throw new HttpError(400, 'bad_code');
+  const row = await env.DB.prepare(
+    `SELECT e.code_hash, e.user_id, e.expires_at, e.used_at, u.name, u.role, u.disabled_at
+       FROM enroll_code e JOIN app_user u ON u.id = e.user_id WHERE e.code_hash = ?`,
+  )
+    .bind(await sha256Hex(code))
+    .first<{ code_hash: string; user_id: string; expires_at: string; used_at: string | null; name: string; role: Role; disabled_at: string | null }>();
+  if (!row || row.used_at || row.disabled_at || Date.parse(row.expires_at) < now.getTime()) throw new HttpError(400, 'bad_code');
+
+  const token = randomToken();
+  const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM device').first<{ n: number }>();
+  const deviceCode = `D${(count?.n ?? 0) + 1}`;
+  const deviceId = crypto.randomUUID();
+  const name = typeof b['deviceName'] === 'string' ? b['deviceName'].slice(0, 60) : null;
+  const used = await env.DB.batch([
+    env.DB.prepare('UPDATE enroll_code SET used_at = ? WHERE code_hash = ? AND used_at IS NULL').bind(now.toISOString(), row.code_hash),
+    env.DB.prepare('INSERT INTO device (id, user_id, code, name, token_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind(
+      deviceId,
+      row.user_id,
+      deviceCode,
+      name,
+      await sha256Hex(token),
+      now.toISOString(),
+    ),
+  ]);
+  if (!used[0]!.meta.changes) throw new HttpError(400, 'bad_code');
+  return json({ token, deviceCode, user: { id: row.user_id, name: row.name, role: row.role } });
+}
+
+async function getState(env: Env, req: Request): Promise<Response> {
+  const d = await device(env, req);
+  const now = new Date().toISOString();
+  await env.DB.prepare('UPDATE device SET last_seen_at = ? WHERE id = ?').bind(now, d.id).run();
+  const state = await loadState(env.DB);
+  return json({ state, serverTime: now, me: { id: d.user_id, name: d.name, role: d.role, deviceCode: d.code } });
+}
+
+interface CommandResult {
+  id: string;
+  ok: boolean;
+  error?: string;
+  detail?: string;
+}
+
+/** Signed advances get a fingerprint of everything that was signed, so a later change would show. */
+async function sealAdvance(state: State, changes: Change[]): Promise<void> {
+  for (const ch of changes) {
+    if (ch.table !== 'advance' || ch.op !== 'update' || ch.row['status'] !== 'active') continue;
+    const adv = state.advance.find((a) => a.id === ch.row['id']);
+    if (!adv) continue;
+    const signed = { ...adv, ...ch.row };
+    ch.row['docHash'] = await sha256Hex(
+      canonicalJson({
+        advanceId: signed.id,
+        partyType: signed.partyType,
+        partyId: signed.partyId,
+        amountCents: signed.amountCents,
+        dueDate: signed.dueDate,
+        repayment: signed.repayment,
+        termsText: signed.termsText,
+        borrowerSignature: signed.borrowerSignature,
+        ownerSignature: signed.ownerSignature,
+        signedBy: signed.signedBy,
+        signedAt: signed.signedAt,
+        signedDevice: signed.signedDevice,
+      }),
+    );
+  }
+}
+
+async function postCommands(env: Env, req: Request): Promise<Response> {
+  const d = await device(env, req);
+  const b = await body(req);
+  const list = b['commands'];
+  if (!Array.isArray(list) || list.length === 0 || list.length > MAX_COMMANDS) throw new HttpError(400, 'bad_commands');
+  const actor: Actor = { userId: d.user_id, role: d.role, deviceCode: d.code };
+  let state = await loadState(env.DB);
+  const results: CommandResult[] = [];
+
+  for (const raw of list) {
+    const cmd = raw as CommandEnvelope;
+    const cmdId = typeof cmd?.id === 'string' ? cmd.id.slice(0, 64) : '';
+    if (!cmdId || !COMMAND_TYPES.includes(cmd?.type)) {
+      results.push({ id: cmdId, ok: false, error: 'bad_input' });
+      continue;
+    }
+    // A resend of something already handled gets the same answer.
+    const seen = await env.DB.prepare('SELECT ok, error FROM command_log WHERE id = ?').bind(cmdId).first<{ ok: number; error: string | null }>();
+    if (seen) {
+      results.push({ id: cmdId, ok: !!seen.ok, ...(seen.error ? { error: seen.error } : {}) });
+      continue;
+    }
+    const serverNow = new Date().toISOString();
+    const res = applyCommand(state, cmd, actor, serverNow);
+    const log = env.DB.prepare(
+      'INSERT INTO command_log (id, type, user_id, device_id, device_time, server_time, payload, ok, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING',
+    ).bind(cmdId, cmd.type, d.user_id, d.id, String(cmd.at).slice(0, 40), serverNow, JSON.stringify(cmd.payload ?? {}).slice(0, 400_000), res.ok ? 1 : 0, res.ok ? null : res.error);
+    if (!res.ok) {
+      await log.run();
+      results.push({ id: cmdId, ok: false, error: res.error, ...(res.detail ? { detail: res.detail } : {}) });
+      continue;
+    }
+    await sealAdvance(state, res.changes);
+    const statements = [log, ...res.changes.map((ch) => changeStatement(env.DB, ch))];
+    for (const ch of res.changes) {
+      const a = auditFor(state, ch);
+      if (a) {
+        statements.push(
+          env.DB.prepare('INSERT INTO audit_log (command_id, user_id, table_name, record_id, before, after, at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(
+            cmdId,
+            d.user_id,
+            ch.table,
+            a.recordId,
+            a.before,
+            a.after,
+            serverNow,
+          ),
+        );
+      }
+    }
+    try {
+      await env.DB.batch(statements); // all or nothing
+    } catch (e) {
+      console.error('command failed to save', cmdId, e);
+      results.push({ id: cmdId, ok: false, error: 'save_failed' });
+      continue; // not logged, so the app can send it again
+    }
+    state = applyChanges(state, res.changes);
+    results.push({ id: cmdId, ok: true });
+  }
+  return json({ results, serverTime: new Date().toISOString() });
+}
+
+// ---- admin routes (Jomz) -------------------------------------------------
+
+async function adminRoute(env: Env, req: Request, path: string): Promise<Response> {
+  admin(env, req);
+  const now = new Date().toISOString();
+  if (req.method === 'GET' && path === '/api/admin/users') {
+    const users = await env.DB.prepare('SELECT id, name, role, disabled_at, created_at FROM app_user ORDER BY created_at').all();
+    const devices = await env.DB.prepare('SELECT id, user_id, code, name, created_at, last_seen_at, revoked_at FROM device ORDER BY created_at').all();
+    return json({ users: users.results, devices: devices.results });
+  }
+  if (req.method === 'POST' && path === '/api/admin/users') {
+    const b = await body(req);
+    const name = typeof b['name'] === 'string' ? b['name'].trim().slice(0, 60) : '';
+    const role = b['role'];
+    if (!name || (role !== 'owner' && role !== 'manager')) throw new HttpError(400, 'bad_input');
+    const id = crypto.randomUUID();
+    await env.DB.prepare('INSERT INTO app_user (id, name, role, created_at) VALUES (?, ?, ?, ?)').bind(id, name, role, now).run();
+    return json({ id, name, role });
+  }
+  if (req.method === 'POST' && path === '/api/admin/enroll-codes') {
+    const b = await body(req);
+    const user = await env.DB.prepare('SELECT id FROM app_user WHERE id = ? AND disabled_at IS NULL').bind(String(b['userId'] ?? '')).first();
+    if (!user) throw new HttpError(404, 'not_found');
+    const code = randomDigits(8);
+    const expiresAt = new Date(Date.now() + ENROLL_CODE_HOURS * 3600_000).toISOString();
+    await env.DB.prepare('INSERT INTO enroll_code (code_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)').bind(await sha256Hex(code), user['id'], expiresAt, now).run();
+    return json({ code, expiresAt });
+  }
+  let m = /^\/api\/admin\/devices\/([A-Za-z0-9-]{1,64})\/revoke$/.exec(path);
+  if (req.method === 'POST' && m) {
+    await env.DB.prepare('UPDATE device SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL').bind(now, m[1]).run();
+    return json({ ok: true });
+  }
+  m = /^\/api\/admin\/users\/([A-Za-z0-9-]{1,64})\/disable$/.exec(path);
+  if (req.method === 'POST' && m) {
+    await env.DB.prepare('UPDATE app_user SET disabled_at = ? WHERE id = ? AND disabled_at IS NULL').bind(now, m[1]).run();
+    return json({ ok: true });
+  }
+  throw new HttpError(404, 'not_found');
+}
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const path = new URL(req.url).pathname;
+    const headers = cors(env, req);
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
+    try {
+      let res: Response;
+      if (req.method === 'GET' && path === '/api/health') res = json({ ok: true });
+      else if (req.method === 'POST' && path === '/api/enroll') res = await enroll(env, req);
+      else if (req.method === 'GET' && path === '/api/state') res = await getState(env, req);
+      else if (req.method === 'POST' && path === '/api/commands') res = await postCommands(env, req);
+      else if (path.startsWith('/api/admin/')) res = await adminRoute(env, req, path);
+      else throw new HttpError(404, 'not_found');
+      for (const [k, v] of Object.entries(headers)) res.headers.set(k, v);
+      return res;
+    } catch (e) {
+      if (e instanceof HttpError) return json({ error: e.code }, e.status, headers);
+      console.error(e);
+      return json({ error: 'server_error' }, 500, headers);
+    }
+  },
+};

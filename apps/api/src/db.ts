@@ -1,0 +1,67 @@
+import { COLUMNS, emptyState, keyOf, toCamel, toSnake, type Change, type State, type TableName } from '@copra/core';
+
+const TABLES = Object.keys(COLUMNS) as TableName[];
+
+function camelRow(row: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(row)) out[toCamel(k)] = v;
+  return out;
+}
+
+/** The whole book, as the app and the reducer see it. Phase 1 volumes are small. */
+export async function loadState(db: D1Database): Promise<State> {
+  const state = emptyState();
+  const results = await db.batch(TABLES.map((t) => db.prepare(`SELECT * FROM ${t} ORDER BY rowid`)));
+  TABLES.forEach((t, i) => {
+    (state as unknown as Record<string, unknown[]>)[t] = (results[i]!.results as Record<string, unknown>[]).map(camelRow);
+  });
+  // Users go to the app as names and roles only.
+  state.app_user = state.app_user.map((u) => ({ id: u.id, name: u.name, role: u.role, disabledAt: u.disabledAt, createdAt: u.createdAt }));
+  return state;
+}
+
+function value(v: unknown): string | number | null {
+  if (v === undefined || v === null) return null;
+  if (typeof v === 'number' || typeof v === 'string') return v;
+  if (typeof v === 'boolean') return v ? 1 : 0;
+  throw new Error('unsupported value');
+}
+
+/** SQL for one change. Only known columns are written. */
+export function changeStatement(db: D1Database, ch: Change): D1PreparedStatement {
+  const allowed = new Set(COLUMNS[ch.table]);
+  const key = keyOf(ch.table);
+  const fields = Object.keys(ch.row).filter((f) => allowed.has(f));
+  if (ch.op === 'insert' || ch.table === 'setting') {
+    const cols = fields.map(toSnake);
+    const conflict =
+      ch.table === 'setting'
+        ? `ON CONFLICT(key) DO UPDATE SET ${cols.filter((c) => c !== 'key').map((c) => `${c} = excluded.${c}`).join(', ')}`
+        : 'ON CONFLICT DO NOTHING';
+    return db
+      .prepare(`INSERT INTO ${ch.table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')}) ${conflict}`)
+      .bind(...fields.map((f) => value(ch.row[f])));
+  }
+  const sets = fields.filter((f) => f !== key);
+  return db
+    .prepare(`UPDATE ${ch.table} SET ${sets.map((f) => `${toSnake(f)} = ?`).join(', ')} WHERE ${key} = ?`)
+    .bind(...sets.map((f) => value(ch.row[f])), value(ch.row[key]));
+}
+
+/** Before-and-after of the fields an update changes, for the audit log. */
+export function auditFor(state: State, ch: Change): { recordId: string; before: string | null; after: string } | null {
+  if (ch.op !== 'update') return null;
+  const key = keyOf(ch.table);
+  const rows = state[ch.table] as unknown as Record<string, unknown>[];
+  const prev = rows.find((r) => r[key] === ch.row[key]);
+  const before: Record<string, unknown> = {};
+  const after: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(ch.row)) {
+    if (k === key) continue;
+    // Signatures are long; the audit keeps only whether one was added.
+    const shorten = (x: unknown) => (typeof x === 'string' && x.startsWith('data:image/') ? '[signature]' : x);
+    before[k] = shorten(prev?.[k] ?? null);
+    after[k] = shorten(v);
+  }
+  return { recordId: String(ch.row[key]), before: prev ? JSON.stringify(before) : null, after: JSON.stringify(after) };
+}

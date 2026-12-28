@@ -1,0 +1,812 @@
+/**
+ * Every change to the books is a command. The same function runs on the
+ * phone (so an entry shows at once, even offline) and on the server (which
+ * re-checks and saves it). It never trusts totals from the phone: deductions,
+ * amounts, advance deductions and cash paid are worked out here.
+ *
+ * Records made by a command get ids derived from the command id, so the phone
+ * and the server produce the same rows and a command sent twice is harmless.
+ */
+import { openAdvancesFor, splitDeduction } from './advances';
+import { holderBalance } from './ledger';
+import { deductionGrams, moistureDeduction } from './moisture';
+import { sellPrice } from './prices';
+import { stockSummary } from './stock';
+import { isDateString, isIsoTime, manilaDate } from './time';
+import {
+  CASH_OUT_CATEGORIES,
+  live,
+  type Advance,
+  type AdvanceRepayment,
+  type ApprovalRequest,
+  type MoneyEntry,
+  type Purchase,
+  type Role,
+  type SettingKey,
+  type State,
+  type TableName,
+  type WorkerRate,
+} from './types';
+import { setting } from './dashboard';
+import { acceptedRateAt, haulPay, openRate, workerPay } from './workers';
+import { amountFor, kgToG, pctToTenths } from './units';
+
+export interface Actor {
+  userId: string;
+  role: Role;
+  /** Short code of the device, used in ticket numbers (e.g. "M1"). */
+  deviceCode: string;
+}
+
+export const COMMAND_TYPES = [
+  'add_farmer',
+  'add_buyer',
+  'add_worker',
+  'set_worker_rate',
+  'accept_rate',
+  'purchase',
+  'delivery_plan',
+  'delivery_load',
+  'delivery_settle',
+  'cash_out',
+  'cash_in',
+  'cash_count',
+  'pay_worker',
+  'set_buy_price',
+  'decide_request',
+  'advance_create',
+  'advance_sign',
+  'advance_repay_cash',
+  'void',
+  'set_setting',
+] as const;
+export type CommandType = (typeof COMMAND_TYPES)[number];
+
+export interface CommandEnvelope {
+  /** UUID made on the device. */
+  id: string;
+  type: CommandType;
+  /** Device time when the person tapped Yes. */
+  at: string;
+  payload: Record<string, unknown>;
+}
+
+export interface Change {
+  table: TableName;
+  op: 'insert' | 'update';
+  /** For 'update', the key plus the fields that change. */
+  row: Record<string, unknown>;
+}
+
+export type ErrorCode =
+  | 'bad_input'
+  | 'not_allowed'
+  | 'not_found'
+  | 'wrong_state'
+  | 'moisture_reject'
+  | 'duplicate_ticket'
+  | 'too_much'
+  | 'rate_not_accepted'
+  | 'clock_wrong';
+
+export type ApplyResult = { ok: true; changes: Change[] } | { ok: false; error: ErrorCode; detail?: string };
+
+class Fail extends Error {
+  constructor(
+    readonly code: ErrorCode,
+    readonly detail?: string,
+  ) {
+    super(code);
+  }
+}
+
+const fail = (code: ErrorCode, detail?: string): never => {
+  throw new Fail(code, detail);
+};
+
+// ---- input helpers -------------------------------------------------------
+
+function text(p: Record<string, unknown>, key: string, max: number, required = true): string | null {
+  const v = p[key];
+  if (v == null || v === '') return required ? fail('bad_input', key) : null;
+  if (typeof v !== 'string') return fail('bad_input', key);
+  const s = v.trim().replace(/\s+/g, ' ');
+  if (!s && required) return fail('bad_input', key);
+  if (s.length > max) return fail('bad_input', key);
+  return s || null;
+}
+
+function num(p: Record<string, unknown>, key: string, min: number, max: number, required = true): number | null {
+  const v = p[key];
+  if (v == null || v === '') return required ? fail('bad_input', key) : null;
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) return fail('bad_input', key);
+  return v;
+}
+
+function int(p: Record<string, unknown>, key: string, min: number, max: number, required = true): number | null {
+  const v = num(p, key, min, max, required);
+  if (v != null && !Number.isInteger(v)) fail('bad_input', key);
+  return v;
+}
+
+function id(p: Record<string, unknown>, key: string, required = true): string | null {
+  const v = p[key];
+  if (v == null) return required ? fail('bad_input', key) : null;
+  if (typeof v !== 'string' || !/^[A-Za-z0-9:_-]{1,80}$/.test(v)) return fail('bad_input', key);
+  return v;
+}
+
+function oneOf<T extends string>(p: Record<string, unknown>, key: string, values: readonly T[]): T {
+  const v = p[key];
+  if (typeof v !== 'string' || !values.includes(v as T)) return fail('bad_input', key);
+  return v as T;
+}
+
+function signature(p: Record<string, unknown>, key: string): string {
+  const v = p[key];
+  if (typeof v !== 'string' || !v.startsWith('data:image/png;base64,') || v.length < 100 || v.length > 300_000) {
+    return fail('bad_input', key);
+  }
+  return v;
+}
+
+const MAX_KG = 100_000; // one entry
+const MAX_CENTS = 100_000_000_00; // ₱100M
+const MAX_PRICE = 1_000_00; // ₱1,000 per kilo
+
+function requireOwner(actor: Actor) {
+  if (actor.role !== 'owner') fail('not_allowed');
+}
+
+function ticketOk(t: string) {
+  return /^[A-Z0-9]{1,4}-\d{1,7}$/.test(t);
+}
+
+function voidFields() {
+  return { voidedAt: null, voidedBy: null, voidReason: null };
+}
+
+function money(
+  cmd: CommandEnvelope,
+  idSuffix: string,
+  fields: Pick<MoneyEntry, 'category' | 'amountCents' | 'fromHolder' | 'toHolder' | 'linkType' | 'linkId' | 'note'>,
+  actor: Actor,
+  serverNow: string | null,
+): Change {
+  const row: MoneyEntry = {
+    id: cmd.id + idSuffix,
+    date: cmd.at,
+    ...fields,
+    createdBy: actor.userId,
+    createdAt: cmd.at,
+    syncedAt: serverNow,
+    ...voidFields(),
+  };
+  return { table: 'money_entry', op: 'insert', row: { ...row } };
+}
+
+function activeUser(state: State, userId: string) {
+  const u = state.app_user.find((x) => x.id === userId && !x.disabledAt);
+  return u ?? fail('not_found', 'user');
+}
+
+function newRate(state: State, cmd: CommandEnvelope, actor: Actor, workerId: string, kind: 'loader' | 'hauler', rateCents: number | null): Change[] {
+  const payType = kind === 'hauler' ? 'per_kg' : 'daily';
+  const def = setting(state, kind === 'hauler' ? 'default_haul_cents_per_kg' : 'default_daily_cents');
+  const rate = rateCents ?? def;
+  if (!rate || rate <= 0) fail('bad_input', 'rateCents');
+  const needsOwner = actor.role !== 'owner' && rate !== def;
+  const changes: Change[] = [];
+  const open = openRate(state, workerId);
+  if (open) changes.push({ table: 'worker_rate', op: 'update', row: { id: open.id, status: 'declined' } });
+  const row: WorkerRate = {
+    id: cmd.id + ':rate',
+    workerId,
+    payType,
+    rateCents: rate,
+    status: needsOwner ? 'pending' : 'offered',
+    setBy: actor.userId,
+    setAt: cmd.at,
+    decidedBy: needsOwner ? null : actor.userId,
+    acceptedAt: null,
+    acceptanceSignature: null,
+    createdAt: cmd.at,
+  };
+  changes.push({ table: 'worker_rate', op: 'insert', row: { ...row } });
+  if (needsOwner) {
+    const req: ApprovalRequest = {
+      id: cmd.id + ':q',
+      type: 'worker_rate',
+      refId: row.id,
+      centsPerKg: null,
+      note: null,
+      status: 'pending',
+      requestedBy: actor.userId,
+      requestedAt: cmd.at,
+      decidedBy: null,
+      decidedAt: null,
+    };
+    changes.push({ table: 'request', op: 'insert', row: { ...req } });
+  }
+  return changes;
+}
+
+// ---- the reducer ---------------------------------------------------------
+
+export function applyCommand(state: State, cmd: CommandEnvelope, actor: Actor, serverNow: string | null): ApplyResult {
+  try {
+    if (!cmd || typeof cmd.id !== 'string' || !/^[A-Za-z0-9-]{8,64}$/.test(cmd.id)) fail('bad_input', 'id');
+    if (!isIsoTime(cmd.at)) fail('bad_input', 'at');
+    if (serverNow && Date.parse(cmd.at) > Date.parse(serverNow) + 60 * 60 * 1000) fail('clock_wrong');
+    const p = cmd.payload && typeof cmd.payload === 'object' ? cmd.payload : fail('bad_input', 'payload');
+    return { ok: true, changes: handlers[cmd.type] ? handlers[cmd.type](state, cmd, p, actor, serverNow) : fail('bad_input', 'type') };
+  } catch (e) {
+    if (e instanceof Fail) return { ok: false, error: e.code, ...(e.detail ? { detail: e.detail } : {}) };
+    throw e;
+  }
+}
+
+type Handler = (state: State, cmd: CommandEnvelope, p: Record<string, unknown>, actor: Actor, serverNow: string | null) => Change[];
+
+const handlers: Record<CommandType, Handler> = {
+  add_farmer(state, cmd, p, actor) {
+    return [
+      {
+        table: 'farmer',
+        op: 'insert',
+        row: { id: cmd.id, name: text(p, 'name', 80), barangay: text(p, 'barangay', 80, false), phone: text(p, 'phone', 20, false), createdBy: actor.userId, createdAt: cmd.at },
+      },
+    ];
+  },
+
+  add_buyer(state, cmd, p, actor) {
+    return [
+      {
+        table: 'buyer',
+        op: 'insert',
+        row: { id: cmd.id, name: text(p, 'name', 80), truckloadKg: int(p, 'truckloadKg', 1, MAX_KG, false), createdBy: actor.userId, createdAt: cmd.at },
+      },
+    ];
+  },
+
+  add_worker(state, cmd, p, actor) {
+    const kind = oneOf(p, 'kind', ['loader', 'hauler'] as const);
+    const rateCents = int(p, 'rateCents', 1, kind === 'hauler' ? MAX_PRICE : 1_000_000, false);
+    return [
+      { table: 'worker', op: 'insert', row: { id: cmd.id, name: text(p, 'name', 80), kind, createdBy: actor.userId, createdAt: cmd.at } },
+      ...newRate(state, cmd, actor, cmd.id, kind, rateCents),
+    ];
+  },
+
+  set_worker_rate(state, cmd, p, actor) {
+    const worker = state.worker.find((w) => w.id === id(p, 'workerId')) ?? fail('not_found', 'worker');
+    const rateCents = int(p, 'rateCents', 1, worker.kind === 'hauler' ? MAX_PRICE : 1_000_000);
+    return newRate(state, cmd, actor, worker.id, worker.kind, rateCents);
+  },
+
+  accept_rate(state, cmd, p) {
+    const rate = state.worker_rate.find((r) => r.id === id(p, 'rateId')) ?? fail('not_found', 'rate');
+    if (rate.status !== 'offered') fail('wrong_state');
+    return [{ table: 'worker_rate', op: 'update', row: { id: rate.id, status: 'accepted', acceptedAt: cmd.at, acceptanceSignature: signature(p, 'signature') } }];
+  },
+
+  purchase(state, cmd, p, actor, serverNow) {
+    const ticketNo = text(p, 'ticketNo', 20)!;
+    if (!ticketOk(ticketNo)) fail('bad_input', 'ticketNo');
+    if (state.purchase.some((x) => x.ticketNo === ticketNo && x.id !== cmd.id)) fail('duplicate_ticket');
+    const farmer = state.farmer.find((f) => f.id === id(p, 'farmerId')) ?? fail('not_found', 'farmer');
+    const grossG = kgToG(num(p, 'grossKg', 0.1, MAX_KG)!);
+    const moistureTenths = pctToTenths(num(p, 'moisturePct', 0, 100)!);
+    const priceCentsPerKg = int(p, 'priceCentsPerKg', 1, MAX_PRICE)!;
+    const sacks = int(p, 'sacks', 0, 10_000, false);
+
+    const m = moistureDeduction(moistureTenths);
+    if (m.reject) fail('moisture_reject');
+    const deductionG = deductionGrams(grossG, m.bp);
+    const netG = grossG - deductionG;
+    const amountCents = amountFor(netG, priceCentsPerKg);
+
+    // Advance taken off: all that is owed on "repay from sales" advances, up to the amount,
+    // unless a smaller amount was chosen on the read-back.
+    const open = openAdvancesFor(state, 'farmer', farmer.id, 'sales', cmd.at);
+    const owed = open.reduce((s, b) => s + b.balanceCents, 0);
+    const maxDeduct = Math.min(owed, amountCents);
+    const asked = int(p, 'advanceDeductCents', 0, MAX_CENTS, false);
+    const advanceDeductedCents = asked == null ? maxDeduct : Math.min(asked, maxDeduct);
+    const cashPaidCents = amountCents - advanceDeductedCents;
+
+    let haulerId: string | null = null;
+    let haulCents = 0;
+    const hid = id(p, 'haulerId', false);
+    if (hid) {
+      const hauler = state.worker.find((w) => w.id === hid && w.kind === 'hauler') ?? fail('not_found', 'hauler');
+      const rate = acceptedRateAt(state, hauler.id, cmd.at) ?? fail('rate_not_accepted');
+      haulerId = hauler.id;
+      haulCents = haulPay(grossG, rate.rateCents);
+    }
+
+    const row: Purchase = {
+      id: cmd.id,
+      ticketNo,
+      farmerId: farmer.id,
+      sacks,
+      grossG,
+      moistureTenths,
+      deductionBp: m.bp,
+      deductionG,
+      netG,
+      priceCentsPerKg,
+      amountCents,
+      advanceDeductedCents,
+      cashPaidCents,
+      paidBy: actor.userId,
+      haulerId,
+      haulCents,
+      createdBy: actor.userId,
+      createdAt: cmd.at,
+      syncedAt: serverNow,
+      ...voidFields(),
+    };
+    const changes: Change[] = [{ table: 'purchase', op: 'insert', row: { ...row } }];
+    if (cashPaidCents > 0) {
+      changes.push(
+        money(cmd, ':m', { category: 'farmer_payment', amountCents: cashPaidCents, fromHolder: actor.userId, toHolder: null, linkType: 'purchase', linkId: cmd.id, note: null }, actor, serverNow),
+      );
+    }
+    splitDeduction(open, advanceDeductedCents).forEach((s, i) => {
+      const r: AdvanceRepayment = {
+        id: `${cmd.id}:r${i}`,
+        advanceId: s.advanceId,
+        amountCents: s.amountCents,
+        purchaseId: cmd.id,
+        moneyEntryId: null,
+        date: cmd.at,
+        createdBy: actor.userId,
+        createdAt: cmd.at,
+        ...voidFields(),
+      };
+      changes.push({ table: 'advance_repayment', op: 'insert', row: { ...r } });
+    });
+    return changes;
+  },
+
+  delivery_plan(state, cmd, p, actor, serverNow) {
+    const ticketNo = text(p, 'ticketNo', 20)!;
+    if (!ticketOk(ticketNo)) fail('bad_input', 'ticketNo');
+    if (state.delivery.some((x) => x.ticketNo === ticketNo && x.id !== cmd.id)) fail('duplicate_ticket');
+    const buyer = state.buyer.find((b) => b.id === id(p, 'buyerId')) ?? fail('not_found', 'buyer');
+    const plannedDate = text(p, 'plannedDate', 10)!;
+    if (!isDateString(plannedDate)) fail('bad_input', 'plannedDate');
+    return [
+      {
+        table: 'delivery',
+        op: 'insert',
+        row: emptyDelivery(cmd, actor, serverNow, {
+          ticketNo,
+          buyerId: buyer.id,
+          status: 'planned',
+          plannedDate,
+          targetKg: int(p, 'targetKg', 1, MAX_KG, false),
+          truck: text(p, 'truck', 40, false),
+        }),
+      },
+    ];
+  },
+
+  delivery_load(state, cmd, p, actor, serverNow) {
+    const loadedG = kgToG(num(p, 'loadedKg', 0.1, MAX_KG)!);
+    const sacks = int(p, 'sacks', 0, 10_000, false);
+    const haulingCents = int(p, 'haulingCents', 0, MAX_CENTS, false) ?? 0;
+    const truck = text(p, 'truck', 40, false);
+    const planned = id(p, 'deliveryId', false);
+    const changes: Change[] = [];
+    let deliveryId: string;
+    const loadFields = { status: 'loaded', loadedG, sacks, loadedAt: cmd.at, loadedBy: actor.userId, haulingCents };
+    if (planned) {
+      const d = state.delivery.find((x) => x.id === planned && !x.voidedAt) ?? fail('not_found', 'delivery');
+      if (d.status !== 'planned') fail('wrong_state');
+      deliveryId = d.id;
+      changes.push({ table: 'delivery', op: 'update', row: { id: d.id, ...loadFields, ...(truck ? { truck } : {}) } });
+    } else {
+      const ticketNo = text(p, 'ticketNo', 20)!;
+      if (!ticketOk(ticketNo)) fail('bad_input', 'ticketNo');
+      if (state.delivery.some((x) => x.ticketNo === ticketNo && x.id !== cmd.id)) fail('duplicate_ticket');
+      const buyer = state.buyer.find((b) => b.id === id(p, 'buyerId')) ?? fail('not_found', 'buyer');
+      deliveryId = cmd.id;
+      changes.push({
+        table: 'delivery',
+        op: 'insert',
+        row: { ...emptyDelivery(cmd, actor, serverNow, { ticketNo, buyerId: buyer.id, truck }), ...loadFields },
+      });
+    }
+    if (haulingCents > 0) {
+      changes.push(money(cmd, ':h', { category: 'hauling', amountCents: haulingCents, fromHolder: actor.userId, toHolder: null, linkType: 'delivery', linkId: deliveryId, note: null }, actor, serverNow));
+    }
+    return changes;
+  },
+
+  delivery_settle(state, cmd, p, actor, serverNow) {
+    const d = state.delivery.find((x) => x.id === id(p, 'deliveryId') && !x.voidedAt) ?? fail('not_found', 'delivery');
+    if (d.status !== 'loaded') fail('wrong_state');
+    const buyerGrossG = kgToG(num(p, 'buyerGrossKg', 0.1, MAX_KG)!);
+    const buyerMoistureTenths = pctToTenths(num(p, 'buyerMoisturePct', 0, 100)!);
+    const priceCentsPerKg = int(p, 'priceCentsPerKg', 1, MAX_PRICE)!;
+    const receivedCents = int(p, 'receivedCents', 0, MAX_CENTS)!;
+    const m = moistureDeduction(buyerMoistureTenths);
+    if (m.reject) fail('moisture_reject');
+    const buyerNetG = buyerGrossG - deductionGrams(buyerGrossG, m.bp);
+    const expectedCents = amountFor(buyerNetG, priceCentsPerKg);
+    const changes: Change[] = [
+      {
+        table: 'delivery',
+        op: 'update',
+        row: {
+          id: d.id,
+          status: 'settled',
+          buyerGrossG,
+          buyerMoistureTenths,
+          buyerDeductionBp: m.bp,
+          buyerNetG,
+          priceCentsPerKg,
+          expectedCents,
+          receivedCents,
+          receivedBy: actor.userId,
+          settledAt: cmd.at,
+          settledBy: actor.userId,
+        },
+      },
+    ];
+    if (receivedCents > 0) {
+      changes.push(money(cmd, ':s', { category: 'sale_payment', amountCents: receivedCents, fromHolder: null, toHolder: actor.userId, linkType: 'delivery', linkId: d.id, note: null }, actor, serverNow));
+    }
+    if (sellPrice(state, d.buyerId)?.centsPerKg !== priceCentsPerKg) {
+      changes.push({
+        table: 'price_change',
+        op: 'insert',
+        row: { id: cmd.id + ':p', type: 'sell', buyerId: d.buyerId, centsPerKg: priceCentsPerKg, effectiveAt: cmd.at, changedBy: actor.userId, requestId: null, createdAt: cmd.at },
+      });
+    }
+    return changes;
+  },
+
+  cash_out(state, cmd, p, actor, serverNow) {
+    const category = oneOf(p, 'category', CASH_OUT_CATEGORIES);
+    if (category === 'owner_withdrawal') requireOwner(actor);
+    const amountCents = int(p, 'amountCents', 1, MAX_CENTS)!;
+    let toHolder: string | null = null;
+    if (category === 'give_cash') {
+      toHolder = activeUser(state, id(p, 'toHolder')!).id;
+      if (toHolder === actor.userId) fail('bad_input', 'toHolder');
+    }
+    return [money(cmd, '', { category, amountCents, fromHolder: actor.userId, toHolder, linkType: null, linkId: null, note: text(p, 'note', 200, false) }, actor, serverNow)];
+  },
+
+  cash_in(state, cmd, p, actor, serverNow) {
+    requireOwner(actor);
+    oneOf(p, 'category', ['capital_in'] as const);
+    const amountCents = int(p, 'amountCents', 1, MAX_CENTS)!;
+    return [money(cmd, '', { category: 'capital_in', amountCents, fromHolder: null, toHolder: actor.userId, linkType: null, linkId: null, note: text(p, 'note', 200, false) }, actor, serverNow)];
+  },
+
+  cash_count(state, cmd, p, actor, serverNow) {
+    const countedCents = int(p, 'countedCents', 0, MAX_CENTS)!;
+    return [
+      {
+        table: 'cash_count',
+        op: 'insert',
+        row: {
+          id: cmd.id,
+          holderId: actor.userId,
+          countedCents,
+          expectedCents: holderBalance(state.money_entry, actor.userId, cmd.at),
+          countedAt: cmd.at,
+          createdBy: actor.userId,
+          syncedAt: serverNow,
+        },
+      },
+    ];
+  },
+
+  pay_worker(state, cmd, p, actor, serverNow) {
+    const worker = state.worker.find((w) => w.id === id(p, 'workerId')) ?? fail('not_found', 'worker');
+    let grossCents: number;
+    let note: string | null = null;
+    if (worker.kind === 'loader') {
+      const days = num(p, 'days', 0.5, 31)!;
+      if (!Number.isInteger(days * 2)) fail('bad_input', 'days');
+      const rate = acceptedRateAt(state, worker.id, cmd.at) ?? fail('rate_not_accepted');
+      grossCents = Math.round(days * rate.rateCents);
+      note = `${days} day(s)`;
+    } else {
+      const due = workerPay(state, cmd.at).find((w) => w.worker.id === worker.id)?.dueCents ?? 0;
+      grossCents = int(p, 'grossCents', 1, MAX_CENTS)!;
+      if (grossCents > due) fail('too_much');
+    }
+    const open = openAdvancesFor(state, 'worker', worker.id, 'pay', cmd.at);
+    const owed = open.reduce((s, b) => s + b.balanceCents, 0);
+    const asked = int(p, 'advanceDeductCents', 0, MAX_CENTS, false);
+    const deduct = Math.min(asked ?? owed, owed, grossCents);
+    const changes: Change[] = [
+      money(cmd, '', { category: 'worker_pay', amountCents: grossCents - deduct, fromHolder: actor.userId, toHolder: null, linkType: 'worker', linkId: worker.id, note }, actor, serverNow),
+    ];
+    splitDeduction(open, deduct).forEach((s, i) => {
+      const r: AdvanceRepayment = {
+        id: `${cmd.id}:r${i}`,
+        advanceId: s.advanceId,
+        amountCents: s.amountCents,
+        purchaseId: null,
+        moneyEntryId: cmd.id,
+        date: cmd.at,
+        createdBy: actor.userId,
+        createdAt: cmd.at,
+        ...voidFields(),
+      };
+      changes.push({ table: 'advance_repayment', op: 'insert', row: { ...r } });
+    });
+    return changes;
+  },
+
+  set_buy_price(state, cmd, p, actor) {
+    const centsPerKg = int(p, 'centsPerKg', 1, MAX_PRICE)!;
+    if (actor.role === 'owner') {
+      return [
+        {
+          table: 'price_change',
+          op: 'insert',
+          row: { id: cmd.id, type: 'buy', buyerId: null, centsPerKg, effectiveAt: cmd.at, changedBy: actor.userId, requestId: null, createdAt: cmd.at },
+        },
+      ];
+    }
+    const req: ApprovalRequest = {
+      id: cmd.id,
+      type: 'buy_price',
+      refId: null,
+      centsPerKg,
+      note: text(p, 'note', 200, false),
+      status: 'pending',
+      requestedBy: actor.userId,
+      requestedAt: cmd.at,
+      decidedBy: null,
+      decidedAt: null,
+    };
+    return [{ table: 'request', op: 'insert', row: { ...req } }];
+  },
+
+  decide_request(state, cmd, p, actor) {
+    requireOwner(actor);
+    const req = state.request.find((r) => r.id === id(p, 'requestId')) ?? fail('not_found', 'request');
+    if (req.status !== 'pending') fail('wrong_state');
+    const approve = p['approve'] === true;
+    if (p['approve'] !== true && p['approve'] !== false) fail('bad_input', 'approve');
+    const note = text(p, 'note', 200, false);
+    const changes: Change[] = [
+      { table: 'request', op: 'update', row: { id: req.id, status: approve ? 'approved' : 'declined', decidedBy: actor.userId, decidedAt: cmd.at } },
+    ];
+    if (req.type === 'buy_price' && approve) {
+      changes.push({
+        table: 'price_change',
+        op: 'insert',
+        row: { id: cmd.id + ':p', type: 'buy', buyerId: null, centsPerKg: req.centsPerKg, effectiveAt: cmd.at, changedBy: actor.userId, requestId: req.id, createdAt: cmd.at },
+      });
+    }
+    if (req.type === 'advance' && req.refId) {
+      const adv = state.advance.find((a) => a.id === req.refId) ?? fail('not_found', 'advance');
+      if (adv.status !== 'requested' || adv.voidedAt) fail('wrong_state');
+      changes.push({ table: 'advance', op: 'update', row: { id: adv.id, status: approve ? 'approved' : 'declined', decidedBy: actor.userId, decidedAt: cmd.at, decisionNote: note } });
+    }
+    if (req.type === 'worker_rate' && req.refId) {
+      const rate = state.worker_rate.find((r) => r.id === req.refId) ?? fail('not_found', 'rate');
+      if (rate.status !== 'pending') fail('wrong_state');
+      changes.push({ table: 'worker_rate', op: 'update', row: { id: rate.id, status: approve ? 'offered' : 'declined', decidedBy: actor.userId } });
+    }
+    return changes;
+  },
+
+  advance_create(state, cmd, p, actor, serverNow) {
+    const partyType = oneOf(p, 'partyType', ['farmer', 'worker'] as const);
+    const partyId = id(p, 'partyId')!;
+    const exists = partyType === 'farmer' ? state.farmer.some((f) => f.id === partyId) : state.worker.some((w) => w.id === partyId);
+    if (!exists) fail('not_found', 'party');
+    const repayment = oneOf(p, 'repayment', partyType === 'farmer' ? (['sales', 'cash'] as const) : (['pay', 'cash'] as const));
+    const dueDate = text(p, 'dueDate', 10)!;
+    if (!isDateString(dueDate) || dueDate < manilaDate(cmd.at)) fail('bad_input', 'dueDate');
+    const owner = actor.role === 'owner';
+    const row: Advance = {
+      id: cmd.id,
+      partyType,
+      partyId,
+      amountCents: int(p, 'amountCents', 1, MAX_CENTS)!,
+      purpose: text(p, 'purpose', 200, false),
+      dueDate,
+      repayment,
+      status: owner ? 'approved' : 'requested',
+      requestedBy: actor.userId,
+      requestedAt: cmd.at,
+      decidedBy: owner ? actor.userId : null,
+      decidedAt: owner ? cmd.at : null,
+      decisionNote: null,
+      givenBy: null,
+      termsText: null,
+      borrowerSignature: null,
+      ownerSignature: null,
+      signedBy: null,
+      signedAt: null,
+      signedDevice: null,
+      docHash: null,
+      createdAt: cmd.at,
+      syncedAt: serverNow,
+      ...voidFields(),
+    };
+    const changes: Change[] = [{ table: 'advance', op: 'insert', row: { ...row } }];
+    if (!owner) {
+      const req: ApprovalRequest = {
+        id: cmd.id + ':q',
+        type: 'advance',
+        refId: cmd.id,
+        centsPerKg: null,
+        note: null,
+        status: 'pending',
+        requestedBy: actor.userId,
+        requestedAt: cmd.at,
+        decidedBy: null,
+        decidedAt: null,
+      };
+      changes.push({ table: 'request', op: 'insert', row: { ...req } });
+    }
+    return changes;
+  },
+
+  advance_sign(state, cmd, p, actor, serverNow) {
+    requireOwner(actor);
+    const adv = state.advance.find((a) => a.id === id(p, 'advanceId') && !a.voidedAt) ?? fail('not_found', 'advance');
+    if (adv.status !== 'approved') fail('wrong_state');
+    return [
+      {
+        table: 'advance',
+        op: 'update',
+        row: {
+          id: adv.id,
+          status: 'active',
+          givenBy: actor.userId,
+          termsText: text(p, 'termsText', 5000),
+          borrowerSignature: signature(p, 'borrowerSignature'),
+          ownerSignature: signature(p, 'ownerSignature'),
+          signedBy: actor.userId,
+          signedAt: cmd.at,
+          signedDevice: actor.deviceCode,
+        },
+      },
+      money(
+        cmd,
+        ':m',
+        { category: adv.partyType === 'farmer' ? 'farmer_advance' : 'worker_advance', amountCents: adv.amountCents, fromHolder: actor.userId, toHolder: null, linkType: 'advance', linkId: adv.id, note: null },
+        actor,
+        serverNow,
+      ),
+    ];
+  },
+
+  advance_repay_cash(state, cmd, p, actor, serverNow) {
+    const advId = id(p, 'advanceId')!;
+    const adv = state.advance.find((a) => a.id === advId && !a.voidedAt) ?? fail('not_found', 'advance');
+    if (adv.status !== 'active') fail('wrong_state');
+    const repaid = live(state.advance_repayment).filter((r) => r.advanceId === adv.id).reduce((s, r) => s + r.amountCents, 0);
+    const amountCents = int(p, 'amountCents', 1, MAX_CENTS)!;
+    if (amountCents > adv.amountCents - repaid) fail('too_much');
+    const r: AdvanceRepayment = {
+      id: cmd.id + ':r0',
+      advanceId: adv.id,
+      amountCents,
+      purchaseId: null,
+      moneyEntryId: cmd.id,
+      date: cmd.at,
+      createdBy: actor.userId,
+      createdAt: cmd.at,
+      ...voidFields(),
+    };
+    return [
+      money(cmd, '', { category: 'advance_repaid', amountCents, fromHolder: null, toHolder: actor.userId, linkType: 'advance', linkId: adv.id, note: null }, actor, serverNow),
+      { table: 'advance_repayment', op: 'insert', row: { ...r } },
+    ];
+  },
+
+  void(state, cmd, p, actor) {
+    const target = oneOf(p, 'target', ['purchase', 'delivery', 'money_entry', 'advance'] as const);
+    const targetId = id(p, 'targetId')!;
+    const reason = text(p, 'reason', 200)!;
+    const rows = state[target] as Array<{ id: string; createdBy: string; createdAt: string; voidedAt: string | null }>;
+    const row = rows.find((r) => r.id === targetId) ?? fail('not_found', target);
+    if (row.voidedAt) fail('wrong_state');
+    // The person who made an entry can mark it a mistake the same day; owners any time.
+    if (actor.role !== 'owner' && (row.createdBy !== actor.userId || manilaDate(row.createdAt) !== manilaDate(cmd.at))) fail('not_allowed');
+    const v = { voidedAt: cmd.at, voidedBy: actor.userId, voidReason: reason };
+    const changes: Change[] = [{ table: target, op: 'update', row: { id: targetId, ...v } }];
+    const entries = live(state.money_entry);
+    if (target === 'money_entry') {
+      const e = row as unknown as MoneyEntry;
+      if (e.linkType && e.linkType !== 'worker') fail('wrong_state', 'linked');
+      for (const r of live(state.advance_repayment).filter((r) => r.moneyEntryId === targetId)) {
+        changes.push({ table: 'advance_repayment', op: 'update', row: { id: r.id, ...v } });
+      }
+    }
+    if (target === 'purchase') {
+      for (const e of entries.filter((e) => e.linkType === 'purchase' && e.linkId === targetId)) changes.push({ table: 'money_entry', op: 'update', row: { id: e.id, ...v } });
+      for (const r of live(state.advance_repayment).filter((r) => r.purchaseId === targetId)) changes.push({ table: 'advance_repayment', op: 'update', row: { id: r.id, ...v } });
+    }
+    if (target === 'delivery') {
+      for (const e of entries.filter((e) => e.linkType === 'delivery' && e.linkId === targetId)) changes.push({ table: 'money_entry', op: 'update', row: { id: e.id, ...v } });
+    }
+    if (target === 'advance') {
+      if (live(state.advance_repayment).some((r) => r.advanceId === targetId)) fail('wrong_state', 'has_repayments');
+      for (const e of entries.filter((e) => e.linkType === 'advance' && e.linkId === targetId)) changes.push({ table: 'money_entry', op: 'update', row: { id: e.id, ...v } });
+      for (const r of state.request.filter((r) => r.refId === targetId && r.status === 'pending')) {
+        changes.push({ table: 'request', op: 'update', row: { id: r.id, status: 'declined', decidedBy: actor.userId, decidedAt: cmd.at } });
+      }
+    }
+    return changes;
+  },
+
+  set_setting(state, cmd, p, actor) {
+    requireOwner(actor);
+    const key = oneOf(p, 'key', ['truckload_kg', 'target_gap_cents', 'default_haul_cents_per_kg', 'default_daily_cents'] as const satisfies readonly SettingKey[]);
+    const value = int(p, 'value', 0, MAX_CENTS)!;
+    const exists = state.setting.some((s) => s.key === key);
+    return [{ table: 'setting', op: exists ? 'update' : 'insert', row: { key, value: String(value), updatedBy: actor.userId, updatedAt: cmd.at } }];
+  },
+};
+
+function emptyDelivery(cmd: CommandEnvelope, actor: Actor, serverNow: string | null, fields: Record<string, unknown>) {
+  return {
+    id: cmd.id,
+    ticketNo: '',
+    buyerId: '',
+    status: 'planned',
+    plannedDate: null,
+    targetKg: null,
+    truck: null,
+    loadedG: null,
+    sacks: null,
+    loadedAt: null,
+    loadedBy: null,
+    haulingCents: 0,
+    buyerGrossG: null,
+    buyerMoistureTenths: null,
+    buyerDeductionBp: null,
+    buyerNetG: null,
+    priceCentsPerKg: null,
+    expectedCents: null,
+    receivedCents: null,
+    receivedBy: null,
+    settledAt: null,
+    settledBy: null,
+    createdBy: actor.userId,
+    createdAt: cmd.at,
+    syncedAt: serverNow,
+    ...voidFields(),
+    ...fields,
+  };
+}
+
+/** Apply a command's changes to a state, returning a new state (the old one is not changed). */
+export function applyChanges(state: State, changes: readonly Change[]): State {
+  const next = { ...state } as State;
+  const touched = new Set<TableName>();
+  for (const ch of changes) {
+    if (!touched.has(ch.table)) {
+      (next as unknown as Record<string, unknown[]>)[ch.table] = [...(next[ch.table] as unknown[])];
+      touched.add(ch.table);
+    }
+    const rows = next[ch.table] as unknown as Record<string, unknown>[];
+    const key = ch.table === 'setting' ? 'key' : 'id';
+    const i = rows.findIndex((r) => r[key] === ch.row[key]);
+    if (ch.op === 'insert' && i < 0) rows.push({ ...ch.row });
+    else if (i >= 0) rows[i] = { ...rows[i], ...ch.row };
+    else if (ch.op === 'update' && ch.table === 'setting') rows.push({ ...ch.row });
+  }
+  return next;
+}
+
+/** Stock on hand right now, for the warning on the Deliver screen. */
+export function stockOnHandG(state: State): number {
+  return stockSummary(state).onHandG;
+}
