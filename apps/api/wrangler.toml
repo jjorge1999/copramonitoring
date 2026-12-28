@@ -1,11 +1,10 @@
-# One Cloudflare Worker serves both the app and the API on the same address:
+# Local development Worker: serves both the app and the API on one address:
 #   /api/*      → the Worker code (src/index.ts)
 #   everything  → the built Angular app (static assets, single-page app)
 #
-# Deploys run from GitHub Actions (.github/workflows/deploy.yml) on every push
-# to main, once the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets
-# exist. That workflow creates the D1 database the first time, writes its id
-# into this file for the deploy, and applies the migrations.
+# Production runs on Cloudflare Pages (apps/pages, https://copramonitoring.pages.dev),
+# which runs this same src/index.ts for /api/*. This file is used for local
+# `wrangler dev` and for the D1 migration commands.
 name = "copramonitoring"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
@@ -23,6 +22,6 @@ ALLOWED_ORIGIN = "http://localhost:4200"
 [[d1_databases]]
 binding = "DB"
 database_name = "copramonitoring"
-# Filled in by the deploy workflow (or paste the id from `npx wrangler d1 list`).
-database_id = "00000000-0000-0000-0000-000000000000"
+# Real id of the copramonitoring D1 database (shared with apps/pages).
+database_id = "5c30d308-beca-46a1-9695-950d3669eafc"
 migrations_dir = "migrations"

@@ -1,5 +1,6 @@
 name: Deploy
-# Deploys the app and the API (one Cloudflare Worker) on every push to main.
+# Deploys the app and the API to Cloudflare Pages
+# (https://copramonitoring.pages.dev) on every push to main.
 # Nothing is deployed until the repository has the secrets
 # CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID; without them this workflow
 # stops at its first step and says so. ADMIN_KEY (optional secret) sets the
@@ -49,33 +50,15 @@ jobs:
           npm test
           npm run build:web
 
-      - name: Create the D1 database the first time, and use its id
-        if: steps.secrets.outputs.ready == 'true'
-        working-directory: apps/api
-        run: |
-          name=copramonitoring
-          find_id() { npx wrangler d1 list --json | jq -r --arg n "$name" '.[] | select(.name == $n) | (.uuid // .id)' | head -n1; }
-          id="$(find_id)"
-          if [ -z "$id" ]; then
-            npx wrangler d1 create "$name"
-            id="$(find_id)"
-          fi
-          if [ -z "$id" ]; then echo "::error::Could not find or create the D1 database $name"; exit 1; fi
-          sed -i "s/^database_id = .*/database_id = \"$id\"/" wrangler.toml
-          echo "D1 database $name: $id"
-
       - name: Apply database migrations
         if: steps.secrets.outputs.ready == 'true'
-        working-directory: apps/api
-        run: npx wrangler d1 migrations apply copramonitoring --remote
+        run: npm run db:migrate:remote -w @copra/api
 
-      - name: Deploy the Worker (app + API)
+      - name: Deploy to Cloudflare Pages (app + /api Function)
         if: steps.secrets.outputs.ready == 'true'
-        working-directory: apps/api
-        run: npx wrangler deploy
+        run: npm run deploy -w @copra/pages -- --commit-hash="$GITHUB_SHA"
 
-      # After the deploy, because a secret needs the Worker to exist.
       - name: Set the admin key
         if: steps.secrets.outputs.ready == 'true' && env.ADMIN_KEY != ''
-        working-directory: apps/api
-        run: printf '%s' "$ADMIN_KEY" | npx wrangler secret put ADMIN_KEY
+        working-directory: apps/pages
+        run: printf '%s' "$ADMIN_KEY" | npx wrangler pages secret put ADMIN_KEY --project-name copramonitoring

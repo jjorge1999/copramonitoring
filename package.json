@@ -5,7 +5,8 @@
   "workspaces": [
     "packages/core",
     "apps/api",
-    "apps/web"
+    "apps/web",
+    "apps/pages"
   ],
   "scripts": {
     "test": "npm run test -w @copra/core && npm run test -w @copra/api && npm run test -w web",
@@ -15,7 +16,8 @@
     "typecheck": "npm run typecheck -w @copra/core && npm run typecheck -w @copra/api",
     "build:web": "npm run build -w web",
     "dev:api": "npm run dev -w @copra/api",
-    "dev:web": "npm run start -w web"
+    "dev:web": "npm run start -w web",
+    "deploy": "npm run build:web && npm run db:migrate:remote -w @copra/api && npm run deploy -w @copra/pages"
   },
   "engines": {
     "node": ">=22.13"

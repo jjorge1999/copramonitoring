@@ -58,23 +58,23 @@ npm run typecheck
 
 ## Deploy
 
-One Cloudflare Worker named `copramonitoring` serves both the app and the API on the same address (`/api/*` goes to the API, everything else to the app). `.github/workflows/deploy.yml` deploys it with wrangler on every push to main:
+The app runs on the Cloudflare Pages project `copramonitoring`: **https://copramonitoring.pages.dev**. Pages serves the built Angular app, and the Pages Function in `apps/pages/functions/api/[[path]].ts` sends every `/api/*` request to the API in `apps/api`. Both use the D1 database `copramonitoring`, whose id is in `apps/pages/wrangler.toml` and `apps/api/wrangler.toml`. (`apps/api/wrangler.toml` is still used for `npm run dev:api` and the migration commands.)
 
-1. installs, typechecks, tests and builds the app;
-2. creates the D1 database `copramonitoring` the first time, and puts its id into `wrangler.toml` for the deploy;
-3. applies the D1 migrations;
-4. runs `wrangler deploy`;
-5. sets the `ADMIN_KEY` Worker secret from the GitHub secret of the same name, if there is one.
+To deploy by hand, from the repo root after `npx wrangler login`:
 
-It deploys nothing until the repository has these GitHub Actions secrets:
+```sh
+npm run deploy   # build the app, apply D1 migrations, upload to Pages
+```
+
+`.github/workflows/deploy.yml` does the same on every push to main, after typecheck and tests, and sets the `ADMIN_KEY` Pages secret from the GitHub secret of the same name if there is one. It deploys nothing until the repository has these GitHub Actions secrets:
 
 | Secret | What it is |
 | --- | --- |
-| `CLOUDFLARE_API_TOKEN` | A Cloudflare API token with **Account → Workers Scripts: Edit** and **Account → D1: Edit** (the "Edit Cloudflare Workers" template plus D1 Edit works) |
+| `CLOUDFLARE_API_TOKEN` | A Cloudflare API token with **Account → Cloudflare Pages: Edit** and **Account → D1: Edit** |
 | `CLOUDFLARE_ACCOUNT_ID` | The Cloudflare account id (Workers & Pages overview, right side) |
 | `ADMIN_KEY` | A long random key for Jomz's `/setup` screen (optional but needed to add people) |
 
-After the first deploy the app is at `https://copramonitoring.<your-subdomain>.workers.dev`. Open `/setup` there to add your parents and the manager and make their setup codes. To deploy by hand instead: `npx wrangler login`, then the same steps from `apps/api`.
+To set the admin key by hand: `cd apps/pages && npx wrangler pages secret put ADMIN_KEY --project-name copramonitoring`. Then open `https://copramonitoring.pages.dev/setup` to add your parents and the manager and make their setup codes.
 
 ## Before real use
 
