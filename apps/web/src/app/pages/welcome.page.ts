@@ -1,3 +1,4 @@
+import { deviceKind } from '../core/device-name';
 import { Component, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { BooksService } from '../core/books.service';
@@ -72,7 +73,7 @@ export class WelcomePage {
   async enroll() {
     this.busy.set(true);
     this.error.set('');
-    const r = await this.session.enroll(this.code().replace(/\D/g, ''), navigator.userAgent.slice(0, 60));
+    const r = await this.session.enroll(this.code().replace(/\D/g, ''), deviceKind(navigator.userAgent));
     this.busy.set(false);
     if (!r.ok) {
       this.error.set(this.i18n.t(errorKey(r.error)));

@@ -1,5 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { environment } from '../../environments/environment';
+import { deviceKind, shortDate } from '../core/device-name';
 import { I18n, TPipe } from '../core/i18n';
 import type { Key } from '../core/dict';
 import { ReadBack, TopBar, type ReadLine } from '../ui/ui';
@@ -15,6 +16,7 @@ interface AdminDevice {
   user_id: string;
   code: string;
   name: string | null;
+  created_at: string | null;
   last_seen_at: string | null;
   revoked_at: string | null;
 }
@@ -106,7 +108,7 @@ interface AdminSession {
               }
               @for (d of devicesOf(u.id); track d.id) {
                 <div class="row-main device" [class.voided]="d.revoked_at">
-                  <small>{{ d.code }} · {{ d.name || '' }} · {{ d.revoked_at ? ('setup.removed' | t) : (d.last_seen_at ?? '') }}</small>
+                  <small>{{ deviceLine(d) }}</small>
                   @if (!d.revoked_at) {
                     <button type="button" class="btn small no" (click)="revoke(d.id)">{{ 'setup.remove_phone' | t }}</button>
                   }
@@ -123,10 +125,10 @@ interface AdminSession {
         <h2>{{ 'setup.add_person' | t }}</h2>
         <input class="search" [placeholder]="'common.name' | t" [value]="name()" (input)="name.set($any($event.target).value)" />
         <div class="yes-no">
-          <button type="button" class="btn" [disabled]="!name().trim()" (click)="add('owner')">{{ 'role.owner' | t }}</button>
-          <button type="button" class="btn" [disabled]="!name().trim()" (click)="add('manager')">{{ 'role.manager' | t }}</button>
+          <button type="button" class="btn" [disabled]="!name().trim() || busy()" (click)="add('owner')">{{ 'role.owner' | t }}</button>
+          <button type="button" class="btn" [disabled]="!name().trim() || busy()" (click)="add('manager')">{{ 'role.manager' | t }}</button>
         </div>
-        <button type="button" class="btn big" (click)="name.set(name().trim() || 'Site tablet'); add('site')">{{ 'setup.add_tablet' | t }}</button>
+        <button type="button" class="btn big" [disabled]="busy()" (click)="name.set(name().trim() || 'Site tablet'); add('site')">{{ 'setup.add_tablet' | t }}</button>
 
         <div class="row-main signed-in">
           <small>{{ 'setup.signed_in_until' | t: { date: sessionUntil() } }}</small>
@@ -297,7 +299,10 @@ export class SetupPage {
     }
   }
 
+  /** One tap adds one person: the buttons wait until the first add is done. */
   async add(role: 'owner' | 'manager' | 'site') {
+    if (this.busy()) return;
+    this.busy.set(true);
     try {
       await this.call('POST', '/api/admin/users', { name: this.name().trim(), role });
       this.name.set('');
@@ -305,7 +310,18 @@ export class SetupPage {
       await this.load();
     } catch (e) {
       this.fail(e);
+    } finally {
+      this.busy.set(false);
     }
+  }
+
+  /** "D1 · iPhone · added Dec 28 · last used Dec 28", in plain words. */
+  deviceLine(d: AdminDevice): string {
+    const parts = [d.code, deviceKind(d.name)];
+    if (d.created_at) parts.push(this.i18n.t('setup.added_on', { date: shortDate(d.created_at) }));
+    if (d.revoked_at) parts.push(this.i18n.t('setup.removed'));
+    else if (d.last_seen_at) parts.push(this.i18n.t('setup.last_used', { date: shortDate(d.last_seen_at) }));
+    return parts.join(' · ');
   }
 
   async code(userId: string) {
