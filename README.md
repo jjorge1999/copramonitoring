@@ -81,6 +81,12 @@ An owner removes a farmer from the farmer's page (Remove, then one Yes). The own
 
 Dashboard cards always show the whole amount, to the centavo. A long amount shrinks to fit its card; when it would get too small to read on half a row (millions on a phone), that card takes the whole row. On This week, a phone puts each row's name above its two amounts, and the amounts shrink to fit. Nothing is cut off or scrolled sideways.
 
+Weights you read (dashboard, This week, copra on hand, trucks) show in kilos under a tonne and in tonnes from 1,000 kg up (12.53 t; 1 t = 1,000 kg). Everything you type, and tickets, statements, receipts and the PCA report, stay in kilos.
+
+## App icon
+
+A half coconut, the copra, on the app's green. `docs/make-icons.py` draws it and writes every size: the icons in `apps/web/public/icons` (with maskable versions for Android), `apple-touch-icon.png` for an iPhone's home screen, and `favicon.ico`.
+
 ## Small behaviours that protect the books
 
 - A second tap on Yes within a few seconds is the same entry, not a second one.

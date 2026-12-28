@@ -93,7 +93,7 @@ describe('Bodega screen', () => {
     const b = books();
     const { fixture, el, submitted } = mount(BodegaPage, b.get(), MANAGER);
     await settle(fixture);
-    expect(el.textContent).toContain('Copra on hand: 1,000 kg at 12.0% average moisture');
+    expect(el.textContent).toContain('Copra on hand: 1 t at 12.0% average moisture');
     tap(el, 'button', 'Start drying');
     await settle(fixture);
     type(el, '1000');

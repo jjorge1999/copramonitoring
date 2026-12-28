@@ -1,7 +1,9 @@
-import { formatKg, formatPct, formatPesos } from '@copra/core';
+import { formatKg, formatPct, formatPesos, formatWeight } from '@copra/core';
 
 export const pesos = formatPesos;
 export const kg = formatKg;
+/** Kilos under a tonne, tonnes from 1,000 kg up: for dashboards and summaries. */
+export const weight = formatWeight;
 export const pct = formatPct;
 
 /** "₱45.00/kg" from centavos per kilo. */

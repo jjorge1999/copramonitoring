@@ -50,6 +50,17 @@ export function formatKg(grams: number): string {
   return `${kg.toLocaleString('en-US', { maximumFractionDigits: 1 })} kg`;
 }
 
+/**
+ * A weight to show, not to type: under a tonne in kilos ("850 kg"), from
+ * 1,000 kg up in tonnes ("12.53 t", 1 t = 1,000 kg), so big stock and
+ * totals stay readable. Buying, tickets, statements and receipts keep kilos.
+ */
+export function formatWeight(grams: number): string {
+  if (Math.abs(grams) < 1_000_000) return formatKg(grams);
+  const t = Math.round(grams / 10_000) / 100;
+  return `${t.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })} t`;
+}
+
 export function formatPct(tenths: number): string {
   return `${(tenths / 10).toFixed(1)}%`;
 }
