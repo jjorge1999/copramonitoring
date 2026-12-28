@@ -3,6 +3,7 @@
 The newest changes first, in plain words.
 
 ## December 28, evening
+- **Owners can delete entries.** In Purchases, Sales to buyers, the Cash book or Advances, tap **Select entries to delete**, tick the ones that are wrong, then **Delete**. Only the ticked ones go. The app reads them back first, and cash, copra in the bodega, advances and pay are put right. Owners can see what was deleted, by whom and why, in More, then **Deleted entries**. The manager can't delete.
 - **Paid back in cash.** When someone pays back an advance in cash, tap **Paid back** next to it in More, then Advances, or on the farmer's statement. The amount starts at what is still owed, so a full payback is one tap; change it for part of it. The app reads it back with what is still owed, and the cash counts as held by whoever took it.
 - **Fewer PINs on the tablet.** Loaders type their PIN only to Time in and Time out (and to see My record). Lunch, Short break and Back to work are just a tap on their name. Their screen now shows today's times, and the usual next step is the big button. It goes back to the names after 20 seconds.
 - **Lists on a computer or iPad.** The cash book and every other list now read straight down, one entry per line, with its button on the same line. The weekly summary keeps each number close to its name.

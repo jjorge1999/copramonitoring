@@ -851,7 +851,9 @@ const handlers: Record<CommandType, Handler> = {
     const entries = live(state.money_entry);
     if (target === 'money_entry') {
       const e = row as unknown as MoneyEntry;
-      if (e.linkType && e.linkType !== 'worker') fail('wrong_state', 'linked'); // void the purchase, delivery, advance or payslip instead
+      // A cash payback can go on its own (its repayment goes with it); other linked entries go with their purchase, delivery, advance or payslip.
+      const cashPayback = e.linkType === 'advance' && e.category === 'advance_repaid';
+      if (e.linkType && e.linkType !== 'worker' && !cashPayback) fail('wrong_state', 'linked');
       for (const r of live(state.advance_repayment).filter((r) => r.moneyEntryId === targetId)) {
         changes.push({ table: 'advance_repayment', op: 'update', row: { id: r.id, ...v } });
       }

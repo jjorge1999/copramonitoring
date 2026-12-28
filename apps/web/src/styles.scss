@@ -1532,3 +1532,25 @@ table.sum tr.strong {
   font-size: 1.1rem;
   margin: 0 0 var(--s3);
 }
+
+/* Owners delete chosen entries: a tick on each, and the Delete button stays in view. */
+.rows li .pick {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  font-weight: 600;
+  color: var(--red);
+}
+.rows li .pick input {
+  width: 1.6rem;
+  height: 1.6rem;
+  accent-color: var(--red);
+}
+.rows li.picked {
+  background: color-mix(in srgb, var(--red) 6%, transparent);
+}
+.del-bar {
+  position: sticky;
+  bottom: var(--s3);
+  margin-top: var(--s3);
+}
