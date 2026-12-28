@@ -131,7 +131,7 @@ export class FarmersPage {
             <li>
               <small>{{ 'farm.adv_line' | t: { date: date(b.advance.signedAt ?? b.advance.createdAt), amount: pesos(b.advance.amountCents), interest: pesos(b.advance.interestCents), paid: pesos(b.repaidCents), owed: pesos(b.balanceCents) } }}</small>
               @if (b.balanceCents > 0) {
-                <a class="btn small no-print" [routerLink]="['/paid-back', b.advance.id]">{{ 'pb.btn' | t }}</a>
+                <a class="btn small no-print" [routerLink]="['/paid-back', b.advance.id]" [queryParams]="{ from: id() }">{{ 'pb.btn' | t }}</a>
               }
             </li>
           } @empty {

@@ -132,7 +132,19 @@ describe('paid back in cash', () => {
     TestBed.resetTestingModule();
     const farmer = mount(FarmerPage, b.state, OWNER, { id: b.pedro });
     const link2 = Array.from(farmer.el.querySelectorAll('a')).find((a) => a.textContent?.trim() === 'Paid back');
-    expect(link2?.getAttribute('href')).toBe(`/paid-back/${b.adv}`);
+    expect(link2?.getAttribute('href')).toBe(`/paid-back/${b.adv}?from=${b.pedro}`);
+  });
+
+  it('opened from a farmer statement, goes back there: Back is a step, and Done leads to the statement', async () => {
+    const b = start();
+    const { el, press, settle } = mount(PaidBackPage, b.state, OWNER, { id: b.adv, from: b.pedro });
+    await settle();
+    // Back is the page's own step (to the statement), not the trail's link to Advances.
+    expect(el.querySelector('button.top-back')).not.toBeNull();
+    await press('Next');
+    await press('Yes');
+    const st = Array.from(el.querySelectorAll('a')).find((a) => a.textContent?.includes('Statement for Pedro Santos'));
+    expect(st?.getAttribute('href')).toBe(`/farmer/${b.pedro}`);
   });
 
   it('has no Paid back button once the advance is fully paid', async () => {
