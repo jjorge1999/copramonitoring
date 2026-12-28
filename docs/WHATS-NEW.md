@@ -3,6 +3,7 @@
 The newest changes first, in plain words.
 
 ## December 28, evening
+- **Lists on a computer or iPad.** The cash book and every other list now read straight down, one entry per line, with its button on the same line. The weekly summary keeps each number close to its name.
 - **Setup is tidier.** Under each person, only the phones that are signed in show. Signed-out phones sit in a closed **Signed-out phones** line; tap it to see them. An old phone now says when it was signed out, not "removed", so it no longer looks as if the person was removed.
 - **A clear Back button.** Every inner page now has a big **‹ Back** button at the top left. It takes you back one step. On a computer, use the menu on the left or the trail above the title instead.
 - **You are here.** Above each page's title there is now a short trail, like **Home › More › Farmers**. Tap any part of it to go straight back there.
