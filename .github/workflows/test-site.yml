@@ -1,0 +1,84 @@
+name: Test site
+# A separate test copy of the app at https://copramonitoring-test.pages.dev,
+# with its own empty D1 database (copramonitoring-test) and its own admin key.
+# It never touches the live Pages project "copramonitoring" or its database.
+# Runs on a push to the test-site branch.
+on:
+  push:
+    branches: [test-site]
+
+concurrency:
+  group: deploy-test
+  cancel-in-progress: false
+
+jobs:
+  test-site:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: 'false'
+      PROJECT: copramonitoring-test
+      DB_NAME: copramonitoring-test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install and build
+        run: |
+          npm ci
+          npm run build:web
+
+      - name: Make the test database (once)
+        id: db
+        working-directory: apps/api
+        run: |
+          id=$(npx wrangler d1 list --json | node -e "const l=JSON.parse(require('fs').readFileSync(0,'utf8'));const d=l.find(x=>x.name===process.env.DB_NAME);process.stdout.write(d?d.uuid:'')")
+          if [ -z "$id" ]; then
+            npx wrangler d1 create "$DB_NAME"
+            id=$(npx wrangler d1 list --json | node -e "const l=JSON.parse(require('fs').readFileSync(0,'utf8'));process.stdout.write(l.find(x=>x.name===process.env.DB_NAME).uuid)")
+          fi
+          if [ "$id" = "5c30d308-beca-46a1-9695-950d3669eafc" ]; then echo "::error::That is the live database"; exit 1; fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+      # The test copies of the config files live only on this runner.
+      - name: Point the configs at the test database and project
+        env:
+          DB_ID: ${{ steps.db.outputs.id }}
+        run: |
+          for f in apps/api/wrangler.toml apps/pages/wrangler.toml; do
+            sed -i "s/^name = \"copramonitoring\"/name = \"$PROJECT\"/; s/^database_name = \"copramonitoring\"/database_name = \"$DB_NAME\"/; s/^database_id = \".*\"/database_id = \"$DB_ID\"/" "$f"
+          done
+          grep -q "$DB_ID" apps/pages/wrangler.toml
+          ! grep -q 5c30d308 apps/pages/wrangler.toml apps/api/wrangler.toml
+          cat apps/pages/wrangler.toml
+
+      - name: Apply migrations to the test database
+        working-directory: apps/api
+        run: npx wrangler d1 migrations apply "$DB_NAME" --remote
+
+      - name: Make the test Pages project (once)
+        working-directory: apps/pages
+        run: npx wrangler pages project create "$PROJECT" --production-branch main || echo "already there"
+
+      - name: Set a fresh test admin key
+        working-directory: apps/pages
+        run: |
+          key=$(openssl rand -hex 24)
+          echo "::add-mask::$key"
+          echo "TEST_ADMIN_KEY=$key" >> "$GITHUB_ENV"
+          printf '%s' "$key" | npx wrangler pages secret put ADMIN_KEY --project-name "$PROJECT"
+
+      - name: Add the phone-width frame (test copy only)
+        run: cp .github/test-site/frame.html .github/test-site/frame.js apps/web/dist/web/browser/
+
+      - name: Deploy the test copy
+        working-directory: apps/pages
+        run: npx wrangler pages deploy --force --project-name "$PROJECT" --branch main --commit-dirty=true --commit-hash="$GITHUB_SHA"
+
+      - name: Make test people and setup codes (sealed)
+        env:
+          TEST_SITE_URL: https://copramonitoring-test.pages.dev
+        run: node .github/test-site/seed.mjs
