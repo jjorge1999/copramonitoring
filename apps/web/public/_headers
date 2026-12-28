@@ -1,4 +1,15 @@
 # Cloudflare Pages response headers.
+# Every page: the browser only runs this app's own scripts, talks only to this
+# site, can't be put inside another site's frame, and always uses https.
+# (Inline styles are allowed because Angular adds component styles at run time.)
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: SAMEORIGIN
+  Referrer-Policy: same-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+
 # The app shell and the service worker's files must be checked on every
 # visit, so a new deploy reaches phones on their next open. The hashed
 # .js/.css files can be cached for good.

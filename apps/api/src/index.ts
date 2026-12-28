@@ -32,6 +32,8 @@ interface DeviceRow {
 
 const ENROLL_CODE_HOURS = 24;
 const ENROLL_TRIES_PER_HOUR = 10;
+/** Wrong admin keys or setup-screen sessions from one network in an hour before it has to wait. */
+const ADMIN_FAILS_PER_HOUR = 20;
 const MAX_COMMANDS = 50;
 const MAX_BODY = 2_000_000;
 
@@ -45,7 +47,10 @@ class HttpError extends Error {
 }
 
 function json(data: unknown, status = 200, headers: HeadersInit = {}): Response {
-  return new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...headers },
+  });
 }
 
 function cors(env: Env, req: Request): Record<string, string> {
@@ -99,8 +104,27 @@ function adminKeyOk(env: Env, req: Request): boolean {
   return key.length > 0 && sameText(key, expected);
 }
 
+/**
+ * Guessing the admin key or a session: wrong tries are counted per network
+ * (in the same table as setup-code tries, marked "admin:"), and after
+ * ADMIN_FAILS_PER_HOUR in an hour that network has to wait, even with the right key.
+ */
+async function adminLimit(env: Env, req: Request): Promise<string> {
+  const ip = `admin:${req.headers.get('cf-connecting-ip') ?? 'unknown'}`;
+  const hourAgo = new Date(Date.now() - 3600_000).toISOString();
+  const fails = await env.DB.prepare('SELECT COUNT(*) AS n FROM enroll_attempt WHERE ip = ? AND at > ?').bind(ip, hourAgo).first<{ n: number }>();
+  if ((fails?.n ?? 0) >= ADMIN_FAILS_PER_HOUR) throw new HttpError(429, 'too_many_tries');
+  return ip;
+}
+
+async function adminFailed(env: Env, ip: string, e: HttpError): Promise<never> {
+  await env.DB.prepare('INSERT INTO enroll_attempt (ip, at) VALUES (?, ?)').bind(ip, new Date().toISOString()).run();
+  throw e;
+}
+
 /** The admin key itself, or a live setup-screen session made with the current key. */
 async function admin(env: Env, req: Request): Promise<void> {
+  const ip = await adminLimit(env, req);
   if (adminKeyOk(env, req)) return;
   const m = /^([A-Za-z0-9_-]{20,100})$/.exec((req.headers.get('x-admin-session') ?? '').trim());
   if (m) {
@@ -112,9 +136,9 @@ async function admin(env: Env, req: Request): Promise<void> {
       await env.DB.prepare('UPDATE admin_session SET last_used_at = ? WHERE token_hash = ?').bind(now, await sha256Hex(m[1]!)).run();
       return;
     }
-    throw new HttpError(401, 'session_ended');
+    return adminFailed(env, ip, new HttpError(401, 'session_ended'));
   }
-  throw new HttpError(401, 'not_admin');
+  return adminFailed(env, ip, new HttpError(401, 'not_admin'));
 }
 
 // ---- device routes -------------------------------------------------------
@@ -126,7 +150,11 @@ async function enroll(env: Env, req: Request): Promise<Response> {
   const hourAgo = new Date(now.getTime() - 3600_000).toISOString();
   const tries = await env.DB.prepare('SELECT COUNT(*) AS n FROM enroll_attempt WHERE ip = ? AND at > ?').bind(ip, hourAgo).first<{ n: number }>();
   if ((tries?.n ?? 0) >= ENROLL_TRIES_PER_HOUR) throw new HttpError(429, 'too_many_tries');
-  await env.DB.prepare('INSERT INTO enroll_attempt (ip, at) VALUES (?, ?)').bind(ip, now.toISOString()).run();
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO enroll_attempt (ip, at) VALUES (?, ?)').bind(ip, now.toISOString()),
+    // Tries older than a day are no longer needed.
+    env.DB.prepare('DELETE FROM enroll_attempt WHERE at < ?').bind(new Date(now.getTime() - 86400_000).toISOString()),
+  ]);
 
   const code = typeof b['code'] === 'string' ? b['code'].replace(/\D/g, '') : '';
   if (code.length !== 8) throw new HttpError(400, 'bad_code');
@@ -364,7 +392,8 @@ async function adminRoute(env: Env, req: Request, path: string): Promise<Respons
   const now = new Date().toISOString();
   // Sign in once with the key; the device keeps a 30-day session token, never the key.
   if (req.method === 'POST' && path === '/api/admin/session') {
-    if (!adminKeyOk(env, req)) throw new HttpError(401, 'not_admin');
+    const ip = await adminLimit(env, req);
+    if (!adminKeyOk(env, req)) await adminFailed(env, ip, new HttpError(401, 'not_admin'));
     const token = randomToken();
     const expiresAt = new Date(Date.now() + ADMIN_SESSION_DAYS * 86400_000).toISOString();
     await env.DB.prepare('INSERT INTO admin_session (token_hash, key_hash, created_at, expires_at) VALUES (?, ?, ?, ?)')
