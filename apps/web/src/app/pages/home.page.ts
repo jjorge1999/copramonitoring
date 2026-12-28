@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { alerts, bigNumbers, buyPriceAt, holderBalance, live, manilaDate, runChecks, stockSummary, type AlertKind } from '@copra/core';
+import { alerts, bigNumbers, buyPriceAt, holderBalance, live, manilaDate, runChecks, setting, stockSummary, weekStartFor, weeklySummary, type AlertKind } from '@copra/core';
 import { BooksService } from '../core/books.service';
 import type { Key } from '../core/dict';
 import { dateTime, kg, perKg, pesos, weight } from '../core/format';
@@ -92,8 +92,42 @@ const ALERT_LINK: Record<AlertKind, string> = {
         <a class="action advance" routerLink="/advance">{{ 'home.advance' | t }}</a>
       </nav>
 
+      <!-- On an iPad held sideways or a computer, the room below shows this week and the latest buying. -->
+      <section class="home-more-room">
+        <div class="card">
+          <h2>{{ 'sum.title' | t }}</h2>
+          <dl class="readback">
+            @for (l of week(); track l.label) {
+              <div class="line"><dt>{{ l.label | t }}</dt><dd>{{ l.value }}</dd></div>
+            }
+          </dl>
+          @if (session.isOwner()) {
+            <a class="btn" routerLink="/summary">{{ 'home.see_week' | t }}</a>
+          }
+        </div>
+        <div class="card">
+          <h2>{{ 'home.latest' | t }}</h2>
+          @if (latest().length) {
+            <ul class="rows flat">
+              @for (r of latest(); track r.id) {
+                <li>
+                  <div class="row-main"><span>{{ r.main }}</span><strong>{{ r.side }}</strong></div>
+                  <small>{{ r.sub }}</small>
+                </li>
+              }
+            </ul>
+          } @else {
+            <p class="muted">{{ 'home.latest_none' | t }}</p>
+            <a class="btn" routerLink="/buy">{{ 'home.buy' | t }}</a>
+          }
+          @if (latest().length) {
+            <a class="btn" routerLink="/list/purchases">{{ 'home.see_all' | t }}</a>
+          }
+        </div>
+      </section>
+
       <a class="check-line" [class.bad]="!checksOk()" routerLink="/checks">{{ (checksOk() ? 'home.checks_ok' : 'home.checks_bad') | t }}</a>
-      <a class="btn big" routerLink="/more">{{ 'home.more' | t }}</a>
+      <a class="btn big home-more" routerLink="/more">{{ 'home.more' | t }}</a>
     </main>
   `,
 })
@@ -120,6 +154,34 @@ export class HomePage {
 
   readonly mark = TONE_MARK;
   readonly lastSync = computed(() => (this.books.lastSync() ? dateTime(this.books.lastSync()!) : ''));
+
+  /** A few of this week's numbers, for the room on a wide screen. Owners see money; the manager sees the work. */
+  readonly week = computed<{ label: Key; value: string }[]>(() => {
+    const st = this.books.state();
+    const now = new Date().toISOString();
+    const w = weeklySummary(st, weekStartFor(manilaDate(now), setting(st, 'pay_week_start')), now);
+    const common = [
+      { label: 'sum.bought' as Key, value: weight(w.boughtG) },
+      { label: 'sum.loaded' as Key, value: `${w.deliveriesLoaded} · ${weight(w.loadedG)}` },
+      { label: 'sum.loader_days' as Key, value: String(w.loaderDays) },
+    ];
+    if (!this.session.isOwner()) return common;
+    return [
+      ...common,
+      { label: 'sum.paid_farmers' as Key, value: pesos(w.paidFarmersCents) },
+      { label: 'sum.received' as Key, value: pesos(w.receivedCents) },
+      { label: 'sum.margin' as Key, value: pesos(w.marginCents) },
+    ];
+  });
+
+  /** The latest buying tickets, newest first. */
+  readonly latest = computed(() => {
+    const s = this.books.state();
+    return live(s.purchase)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 5)
+      .map((p) => ({ id: p.id, main: `${p.ticketNo} · ${nameOf(s, p.farmerId)}`, side: weight(p.grossG), sub: `${dateTime(p.createdAt)} · ${pesos(p.amountCents)}` }));
+  });
 
   readonly tiles = computed<Tile[]>(() => {
     const s = this.books.state();
