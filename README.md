@@ -65,6 +65,10 @@ Not yet (per the plan): lots per bodega (waiting on how many bodegas there are),
 
 The app works offline through Angular's service worker, which on its own keeps showing the old version until every tab is closed (on an iPhone home-screen app that can be days). `core/updates.service.ts` checks for a new version when the app opens and whenever it comes back to the front, and switches to it at once if the app has just opened, or else at the next safe moment: the home, lock or More screen, the site tablet's start screen, or the next time the app comes to the front. It never switches while a phone is being set up. Unsent entries are kept on the phone and survive the switch. `public/_headers` tells Cloudflare Pages not to cache `index.html`, `ngsw.json` and the worker scripts.
 
+## Handing over an advance from the manager's phone
+
+When an owner approves the manager's advance request, they choose the interest there (none, per month or per year). The manager's home screen then shows *Get Pedro's signature and give ₱2,000*. That screen shows the written terms, which name the owner who approved and the manager handing it over, with the owner's interest. It has one signature box, for the borrower. The owner's approval is the owner's side, the cash comes out of the manager's hands, and the agreement is sealed with the same fingerprint as one signed on an owner's phone. An owner can still sign with the borrower on their own phone as before, and can change the interest there.
+
 ## Layout
 
 ```

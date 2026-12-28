@@ -179,6 +179,13 @@ const MAX_KG = 100_000; // one entry
 const MAX_CENTS = 100_000_000_00; // ₱100M
 const MAX_PRICE = 1_000_00; // ₱1,000 per kilo
 
+/** Interest from a payload: none, or a rate per month or per year within the limits. */
+function interestTerms(p: Record<string, unknown>): { interestType: InterestType; interestRateBp: number } {
+  const interestType: InterestType = p['interestType'] == null ? 'none' : oneOf(p, 'interestType', ['none', 'month', 'year'] as const);
+  const interestRateBp = interestType === 'none' ? 0 : int(p, 'interestRateBp', 1, MAX_INTEREST_BP[interestType])!;
+  return { interestType, interestRateBp };
+}
+
 function requireOwner(actor: Actor) {
   if (actor.role !== 'owner') fail('not_allowed');
 }
@@ -634,7 +641,13 @@ const handlers: Record<CommandType, Handler> = {
     if (req.type === 'advance' && req.refId) {
       const adv = state.advance.find((a) => a.id === req.refId) ?? fail('not_found', 'advance');
       if (adv.status !== 'requested' || adv.voidedAt) fail('wrong_state');
-      changes.push({ table: 'advance', op: 'update', row: { id: adv.id, status: approve ? 'approved' : 'declined', decidedBy: actor.userId, decidedAt: cmd.at, decisionNote: note } });
+      // The owner can set the interest when approving, so the manager can take the borrower's signature on those terms.
+      const terms = approve ? interestTerms(p) : { interestType: 'none' as InterestType, interestRateBp: 0 };
+      changes.push({
+        table: 'advance',
+        op: 'update',
+        row: { id: adv.id, status: approve ? 'approved' : 'declined', decidedBy: actor.userId, decidedAt: cmd.at, decisionNote: note, ...terms },
+      });
     }
     if (req.type === 'worker_rate' && req.refId) {
       const rate = state.worker_rate.find((r) => r.id === req.refId) ?? fail('not_found', 'rate');
@@ -703,16 +716,26 @@ const handlers: Record<CommandType, Handler> = {
   },
 
   advance_sign(state, cmd, p, actor, serverNow) {
-    requireOwner(actor);
+    // An owner signs with the borrower. The manager can too, once an owner has approved it: the owner's
+    // approval is the owner's side, the interest is what the owner set when approving, and only the
+    // borrower signs. The cash then comes out of the manager's hands.
+    if (actor.role !== 'owner' && actor.role !== 'manager') fail('not_allowed');
+    const byManager = actor.role === 'manager';
     const adv = state.advance.find((a) => a.id === id(p, 'advanceId') && !a.voidedAt) ?? fail('not_found', 'advance');
     if (adv.status !== 'approved') fail('wrong_state');
-    // Interest is optional and set by the owner here, before anyone signs. It must be on the signed terms.
-    const interestType: InterestType = p['interestType'] == null ? 'none' : oneOf(p, 'interestType', ['none', 'month', 'year'] as const);
-    const interestRateBp = interestType === 'none' ? 0 : int(p, 'interestRateBp', 1, MAX_INTEREST_BP[interestType])!;
+    if (byManager && !state.app_user.some((u) => u.id === adv.decidedBy && u.role === 'owner')) fail('not_allowed', 'no_owner_approval');
+    if (byManager && p['ownerSignature'] != null) fail('bad_input', 'ownerSignature');
+    // Interest is optional and set by the owner, here or when approving, before anyone signs. It must be on the signed terms.
+    const set = byManager ? { interestType: adv.interestType, interestRateBp: adv.interestRateBp } : interestTerms(p);
+    if (byManager && p['interestType'] != null && (p['interestType'] !== set.interestType || (set.interestType !== 'none' && p['interestRateBp'] !== set.interestRateBp))) {
+      fail('bad_input', 'interest');
+    }
+    const interestType: InterestType = set.interestType;
+    const interestRateBp = set.interestRateBp;
     const today = manilaDate(cmd.at);
     let interestStart: string | null = null;
     if (interestType !== 'none') {
-      interestStart = p['interestStart'] == null ? today : text(p, 'interestStart', 10)!;
+      interestStart = p['interestStart'] == null || byManager ? today : text(p, 'interestStart', 10)!;
       if (!isDateString(interestStart) || interestStart < today || interestStart > adv.dueDate) fail('bad_input', 'interestStart');
     }
     const interestCents = interestStart ? interestFor(adv.amountCents, { type: interestType, rateBp: interestRateBp, start: interestStart, due: adv.dueDate }) : 0;
@@ -733,7 +756,7 @@ const handlers: Record<CommandType, Handler> = {
           interestStart,
           interestCents,
           borrowerSignature: signature(p, 'borrowerSignature'),
-          ownerSignature: signature(p, 'ownerSignature'),
+          ownerSignature: byManager ? null : signature(p, 'ownerSignature'),
           signedBy: actor.userId,
           signedAt: cmd.at,
           signedDevice: actor.deviceCode,

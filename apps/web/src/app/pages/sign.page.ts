@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { HIGH_YEARLY_BP, interestDays, interestFor, manilaDate, yearlyRateBp, type InterestType } from '@copra/core';
 import { BooksService } from '../core/books.service';
@@ -24,7 +24,7 @@ export function pctBp(bp: number): string {
   selector: 'app-sign',
   imports: [TPipe, TopBar, SignaturePad, RouterLink, NumberInput],
   template: `
-    <app-top [title]="'sign.title' | t" [back]="step() === 'sign' || step() === 'rate' ? backFn : null" />
+    <app-top [title]="'sign.title' | t" [back]="!byManager() && (step() === 'sign' || step() === 'rate') ? backFn : null" />
     <main class="page">
       @if (!advance()) {
         <p>{{ 'err.not_found' | t }}</p>
@@ -34,6 +34,17 @@ export function pctBp(bp: number): string {
         <a class="btn primary big" routerLink="/">{{ 'common.home' | t }}</a>
       } @else if (advance()!.status !== 'approved') {
         <p class="warn">{{ 'sign.not_approved' | t }}</p>
+      } @else if (byManager()) {
+        <section class="terms">
+          <p>{{ terms() }}</p>
+        </section>
+        <app-signature [label]="'sign.borrower' | t: { name: borrower() }" (signed)="borrowerSig.set($event)" />
+        @if (error()) {
+          <p class="error">{{ error() }}</p>
+        }
+        <button type="button" class="btn yes big" [disabled]="!borrowerSig() || busy()" (click)="save()">
+          {{ 'sign.save' | t: { amount: pesos(advance()!.amountCents) } }}
+        </button>
       } @else {
         @switch (step()) {
           @case ('interest') {
@@ -108,6 +119,20 @@ export class SignPage {
   readonly backFn = () => this.step.set(this.step() === 'sign' && this.type() !== 'none' ? 'rate' : 'interest');
 
   readonly advance = computed(() => this.books.state().advance.find((a) => a.id === this.id() && !a.voidedAt) ?? null);
+  /** The manager hands the advance over: only the borrower signs, on the interest the owner set when approving. */
+  readonly byManager = computed(() => this.session.me()?.role === 'manager');
+
+  constructor() {
+    // Start from the interest the owner set when approving; an owner can still change it here.
+    effect(() => {
+      const a = this.advance();
+      if (!a || this.started) return;
+      this.started = true;
+      this.type.set(a.interestType);
+      this.ratePct.set(a.interestType === 'none' ? null : a.interestRateBp / 100);
+    });
+  }
+  private started = false;
   readonly borrower = computed(() => nameOf(this.books.state(), this.advance()?.partyId));
 
   readonly today = computed(() => manilaDate(new Date().toISOString()));
@@ -138,12 +163,13 @@ export class SignPage {
     if (!a) return '';
     const how = a.repayment === 'sales' ? 'sign.how_sales' : a.repayment === 'pay' ? 'sign.how_pay' : 'sign.how_cash';
     const withInterest = this.type() !== 'none' && this.rateBp() > 0;
+    const approver = nameOf(this.books.state(), a.decidedBy);
     const base = {
       name: this.borrower(),
       amount: pesos(a.amountCents),
       date: date(new Date().toISOString()),
       due: date(a.dueDate),
-      owner: this.session.me()?.name ?? '',
+      owner: this.byManager() ? approver : (this.session.me()?.name ?? ''),
     };
     const text = (lang: Lang) =>
       withInterest
@@ -158,20 +184,26 @@ export class SignPage {
             total: pesos(this.totalCents()),
           })
         : this.i18n.tIn(lang, 'sign.terms', { ...base, how: this.i18n.tIn(lang, how) });
+    const handed = (lang: Lang) =>
+      this.byManager()
+        ? ' ' + this.i18n.tIn(lang, 'sign.handed_by', { owner: approver, approved: a.decidedAt ? date(a.decidedAt) : '', manager: this.session.me()?.name ?? '' })
+        : '';
     const lang = this.i18n.lang();
-    return lang === 'en' ? text('en') : `${text(lang)}\n\n${text('en')}`;
+    return lang === 'en' ? text('en') + handed('en') : `${text(lang)}${handed(lang)}\n\n${text('en')}${handed('en')}`;
   });
 
   async save() {
     this.busy.set(true);
     const withInterest = this.type() !== 'none' && this.rateBp() > 0;
-    const r = await this.books.submit('advance_sign', {
-      advanceId: this.id(),
-      termsText: this.terms(),
-      borrowerSignature: this.borrowerSig(),
-      ownerSignature: this.ownerSig(),
-      ...(withInterest ? { interestType: this.type(), interestRateBp: this.rateBp(), interestStart: this.today() } : {}),
-    });
+    const r = this.byManager()
+      ? await this.books.submit('advance_sign', { advanceId: this.id(), termsText: this.terms(), borrowerSignature: this.borrowerSig() })
+      : await this.books.submit('advance_sign', {
+          advanceId: this.id(),
+          termsText: this.terms(),
+          borrowerSignature: this.borrowerSig(),
+          ownerSignature: this.ownerSig(),
+          ...(withInterest ? { interestType: this.type(), interestRateBp: this.rateBp(), interestStart: this.today() } : {}),
+        });
     this.busy.set(false);
     if (!r.ok) this.error.set(this.i18n.t(errorKey(r.error)));
   }

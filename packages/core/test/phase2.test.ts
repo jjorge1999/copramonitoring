@@ -57,6 +57,35 @@ function signAdvance(b: Books, partyType: 'farmer' | 'worker', partyId: string, 
 }
 
 describe('interest on advances', () => {
+  it("lets the manager take the farmer's signature once an owner approved, on the owner's interest", () => {
+    const { b, pedro } = setup();
+    const adv = b.run(MANAGER, 'advance_create', { partyType: 'farmer', partyId: pedro, amountCents: 3_000_00, dueDate: '2027-01-30', repayment: 'sales' }, t(1));
+    const req = b.state.request.find((r) => r.refId === adv)!;
+    // Not approved yet: the manager cannot hand it over.
+    expect(b.tryRun(MANAGER, 'advance_sign', { advanceId: adv, termsText: '₱3,000.00', borrowerSignature: SIG }, t(1))).toMatchObject({ ok: false, error: 'wrong_state' });
+    // The owner approves with 1% a month.
+    b.run(OWNER, 'decide_request', { requestId: req.id, approve: true, interestType: 'month', interestRateBp: 100 }, t(1));
+    expect(b.state.advance.find((x) => x.id === adv)).toMatchObject({ status: 'approved', interestType: 'month', interestRateBp: 100 });
+    // The total on the terms must include the owner's interest.
+    expect(b.tryRun(MANAGER, 'advance_sign', { advanceId: adv, termsText: 'Total ₱3,000.00', borrowerSignature: SIG }, t(1))).toMatchObject({ ok: false, error: 'bad_input', detail: 'termsText' });
+    b.run(MANAGER, 'advance_sign', { advanceId: adv, termsText: 'Total due ₱3,060.00', borrowerSignature: SIG }, t(1));
+    const a = b.state.advance.find((x) => x.id === adv)!;
+    expect(a).toMatchObject({ status: 'active', interestCents: 60_00, interestStart: '2026-12-01', givenBy: MANAGER.userId, signedBy: MANAGER.userId, ownerSignature: null, decidedBy: OWNER.userId });
+    expect(a.borrowerSignature).toBe(SIG);
+    // The cash came out of the manager's hands.
+    expect(b.state.money_entry.find((e) => e.linkId === adv)).toMatchObject({ amountCents: 3_000_00, fromHolder: MANAGER.userId });
+    expect(advancesOwed(b.state, t(2))).toBe(3_060_00);
+  });
+
+  it('an owner can still sign with the farmer, and the approval interest can be changed there', () => {
+    const { b, pedro } = setup();
+    const adv = b.run(MANAGER, 'advance_create', { partyType: 'farmer', partyId: pedro, amountCents: 3_000_00, dueDate: '2027-01-30', repayment: 'sales' }, t(1));
+    const req = b.state.request.find((r) => r.refId === adv)!;
+    b.run(OWNER, 'decide_request', { requestId: req.id, approve: true, interestType: 'month', interestRateBp: 100 }, t(1));
+    b.run(OWNER, 'advance_sign', { advanceId: adv, termsText: 'Total due ₱3,000.00', borrowerSignature: SIG, ownerSignature: SIG }, t(1));
+    expect(b.state.advance.find((x) => x.id === adv)).toMatchObject({ status: 'active', interestType: 'none', interestCents: 0, givenBy: OWNER.userId, ownerSignature: SIG });
+  });
+
   it('works out simple interest for the term, rounded to the centavo', () => {
     const term = (type: 'month' | 'year', rateBp: number, due: string) => ({ type, rateBp, start: '2026-12-01', due });
     expect(interestFor(3_000_00, term('month', 100, '2026-12-31'))).toBe(30_00); // 1% a month, 30 days
@@ -73,8 +102,9 @@ describe('interest on advances', () => {
     const adv = b.run(MANAGER, 'advance_create', { partyType: 'farmer', partyId: pedro, amountCents: 3_000_00, dueDate: '2027-01-30', repayment: 'sales' }, t(1));
     const req = b.state.request.find((r) => r.refId === adv)!;
     b.run(OWNER, 'decide_request', { requestId: req.id, approve: true }, t(1));
-    // The manager cannot sign or set interest.
-    expect(b.tryRun(MANAGER, 'advance_sign', { advanceId: adv, termsText: '₱3,060.00', borrowerSignature: SIG, ownerSignature: SIG, interestType: 'month', interestRateBp: 100 }, t(1))).toMatchObject({ ok: false, error: 'not_allowed' });
+    // The manager cannot sign for an owner, or set interest the owner did not set.
+    expect(b.tryRun(MANAGER, 'advance_sign', { advanceId: adv, termsText: '₱3,060.00', borrowerSignature: SIG, ownerSignature: SIG, interestType: 'month', interestRateBp: 100 }, t(1))).toMatchObject({ ok: false, error: 'bad_input', detail: 'ownerSignature' });
+    expect(b.tryRun(MANAGER, 'advance_sign', { advanceId: adv, termsText: '₱3,060.00', borrowerSignature: SIG, interestType: 'month', interestRateBp: 100 }, t(1))).toMatchObject({ ok: false, error: 'bad_input', detail: 'interest' });
     // Terms that do not show the total with interest are refused.
     expect(b.tryRun(OWNER, 'advance_sign', { advanceId: adv, termsText: 'Borrows ₱3,000.00', borrowerSignature: SIG, ownerSignature: SIG, interestType: 'month', interestRateBp: 100 }, t(1))).toMatchObject({
       ok: false,
