@@ -285,7 +285,7 @@ export const DICT = {
   'workers.hauler': ['Hauler', 'Hakot', 'Hakot'],
   'workers.loader': ['Loader', 'Kargador', 'Kargador'],
   'workers.hauler_long': ['Hauler: brings copra to the warehouse, paid per kilo ({rate})', 'Hakot: nagdadala ng kopra sa bodega, bayad bawat kilo ({rate})', 'Hakot: nagdala sa kopra sa bodega, bayad kada kilo ({rate})'],
-  'workers.loader_long': ['Loader: on call, paid per day', 'Kargador: tinatawag kapag may karga, bayad bawat araw', 'Kargador: tawagon kung naay karga, bayad kada adlaw'],
+  'workers.loader_long': ['Loader: on call, paid per day, per truck or per kilo loaded', 'Kargador: tinatawag kapag may karga, bayad bawat araw, bawat trak o bawat kilo', 'Kargador: tawagon kung naay karga, bayad kada adlaw, kada trak o kada kilo'],
   'workers.what_kind': ['What kind of worker?', 'Anong klaseng trabahador?', 'Unsang klase nga trabahante?'],
   'workers.rate_kg': ['Pay per kilo', 'Bayad bawat kilo', 'Bayad kada kilo'],
   'rate.daily': ['{rate} a day', '{rate} bawat araw', '{rate} kada adlaw'],

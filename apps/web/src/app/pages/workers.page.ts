@@ -99,7 +99,7 @@ type Mode = 'list' | 'add' | 'accept' | 'rate' | 'remove';
           } @else if (kind() === 'loader' && !schemeDone()) {
             <p class="q-text">{{ 'workers.how_paid' | t: { name: schemeName() } }}</p>
             @for (pt of schemes; track pt) {
-              <button type="button" class="pick" [class.on]="payType() === pt" (click)="pickScheme(pt)">
+              <button type="button" class="pick stacked" [class.on]="payType() === pt" (click)="pickScheme(pt)">
                 <span>{{ schemeKey(pt) | t }}</span>
                 <small>{{ schemeHintKey(pt) | t }}</small>
               </button>
@@ -127,7 +127,7 @@ type Mode = 'list' | 'add' | 'accept' | 'rate' | 'remove';
           @if (worker()?.kind === 'loader' && !schemeDone()) {
             <p class="q-text">{{ 'workers.how_paid' | t: { name: schemeName() } }}</p>
             @for (pt of schemes; track pt) {
-              <button type="button" class="pick" [class.on]="payType() === pt" (click)="pickScheme(pt)">
+              <button type="button" class="pick stacked" [class.on]="payType() === pt" (click)="pickScheme(pt)">
                 <span>{{ schemeKey(pt) | t }}</span>
                 <small>{{ schemeHintKey(pt) | t }}</small>
               </button>

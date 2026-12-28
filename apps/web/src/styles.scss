@@ -631,6 +631,15 @@ a.btn:not(.primary):not(.small)::after {
   font-weight: 500;
   text-align: right;
 }
+/* A choice with a sentence under it: the name on top, the explanation below. */
+.pick.stacked {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s1);
+}
+.pick.stacked small {
+  text-align: left;
+}
 .pick.on {
   border-color: var(--green);
   background: var(--green-soft);
