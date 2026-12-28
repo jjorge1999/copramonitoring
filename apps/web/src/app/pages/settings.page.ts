@@ -4,7 +4,7 @@ import { newPinHash, pinTooEasy } from '../core/pin';
 import { BooksService } from '../core/books.service';
 import type { Key } from '../core/dict';
 import { I18n, LANGS, TPipe } from '../core/i18n';
-import { SessionService } from '../core/session.service';
+import { LOCK_AFTER, SessionService, type LockAfter } from '../core/session.service';
 import { TopBar, errorKey } from '../ui/ui';
 import { PinPad } from './lock.page';
 
@@ -68,6 +68,16 @@ interface Field {
         <p class="error">{{ pinError() }}</p>
       }
 
+      <div class="q">
+        <span class="q-text">{{ 'settings.lock_after' | t }}</span>
+        <div class="pick-list">
+          @for (o of lockOptions; track o) {
+            <button type="button" class="pick" [class.on]="session.lockAfter() === o" (click)="session.setLockAfter(o)">{{ lockKey(o) | t }}</button>
+          }
+        </div>
+        <p class="hint">{{ 'settings.lock_hint' | t }}</p>
+      </div>
+
       @if (changingPin()) {
         <app-pin-pad [label]="'welcome.pick_pin' | t" (done)="newPin($event)" />
       } @else {
@@ -122,6 +132,11 @@ export class SettingsPage {
 
   readonly payWeekStart = computed(() => setting(this.state(), 'pay_week_start'));
   readonly hasTabletPin = computed(() => this.state().pin.some((p) => p.id === this.session.me()?.id && p.kind === 'staff'));
+
+  readonly lockOptions = LOCK_AFTER;
+  lockKey(o: LockAfter): Key {
+    return `lock.after_${o}` as Key;
+  }
 
   dayKey(d: number): Key {
     return `day.${d}` as Key;

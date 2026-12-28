@@ -1,5 +1,5 @@
-import { Component, inject, signal } from '@angular/core';
-import { RouterOutlet } from '@angular/router';
+import { Component, effect, inject, signal } from '@angular/core';
+import { Router, RouterOutlet } from '@angular/router';
 import { BooksService } from './core/books.service';
 import { I18n } from './core/i18n';
 import { SessionService } from './core/session.service';
@@ -20,9 +20,18 @@ export class App {
   private books = inject(BooksService);
   readonly ready = signal(false);
 
+  private router = inject(Router);
+
   constructor() {
     document.documentElement.lang = inject(I18n).lang();
     void this.start();
+    // When the phone locks while a screen is open (long time away, Lock now, phone removed), show the PIN screen.
+    effect(() => {
+      const s = this.session;
+      if (!this.ready() || !s.device() || s.isSite() || !s.hasPin() || s.unlocked()) return;
+      const path = this.router.url.split(/[?#]/)[0];
+      if (!['/lock', '/welcome', '/setup', '/tablet'].includes(path)) void this.router.navigateByUrl('/lock');
+    });
   }
 
   private async start() {

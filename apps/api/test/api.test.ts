@@ -110,6 +110,46 @@ describe('setting up phones', () => {
   });
 });
 
+describe('staying signed in on the setup screen', () => {
+  const withSession = (method: string, path: string, token: string, body?: unknown) =>
+    worker.fetch(
+      new Request(`https://api.test${path}`, { method, headers: { 'content-type': 'application/json', 'x-admin-session': token }, body: body ? JSON.stringify(body) : undefined }),
+      env,
+    );
+
+  it('trades the admin key for a 30-day session that works in its place', async () => {
+    expect((await call('POST', '/api/admin/session')).status).toBe(401);
+    const s = await call('POST', '/api/admin/session', { admin: true });
+    expect(s.status).toBe(200);
+    const days = (Date.parse(s.data.expiresAt) - Date.now()) / 86400_000;
+    expect(days).toBeGreaterThan(29.9);
+    expect(days).toBeLessThan(30.1);
+    const list = await withSession('GET', '/api/admin/users', s.data.token);
+    expect(list.status).toBe(200);
+    const add = await withSession('POST', '/api/admin/users', s.data.token, { name: 'Nanay', role: 'owner' });
+    expect(add.status).toBe(200);
+    // Only a hash of the token is stored.
+    const rows = db.db.prepare('SELECT token_hash FROM admin_session').all() as { token_hash: string }[];
+    expect(rows[0]!.token_hash).not.toBe(s.data.token);
+  });
+
+  it('refuses a made-up, signed-out, expired or old-key session', async () => {
+    expect((await withSession('GET', '/api/admin/users', 'x'.repeat(43))).status).toBe(401);
+    const s = await call('POST', '/api/admin/session', { admin: true });
+    await withSession('POST', '/api/admin/session/end', s.data.token);
+    expect((await withSession('GET', '/api/admin/users', s.data.token)).status).toBe(401);
+
+    const old = await call('POST', '/api/admin/session', { admin: true });
+    db.db.prepare("UPDATE admin_session SET expires_at = '2020-01-01T00:00:00Z' WHERE revoked_at IS NULL").run();
+    expect((await withSession('GET', '/api/admin/users', old.data.token)).status).toBe(401);
+
+    const live = await call('POST', '/api/admin/session', { admin: true });
+    expect((await withSession('GET', '/api/admin/users', live.data.token)).status).toBe(200);
+    env = { ...env, ADMIN_KEY: 'a-brand-new-admin-key-987654' };
+    expect((await withSession('GET', '/api/admin/users', live.data.token)).status).toBe(401);
+  });
+});
+
 describe('editing and removing people', () => {
   it('renames a person and moves them between owner and manager', async () => {
     const nanay = await person('Nanay', 'owner');

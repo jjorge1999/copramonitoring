@@ -3,7 +3,7 @@ import { provideRouter } from '@angular/router';
 import { I18n } from '../core/i18n';
 import { SetupPage } from './setup.page';
 
-type Call = { method: string; path: string; body: any };
+type Call = { method: string; path: string; body: any; headers: Record<string, string> };
 
 /** A tiny stand-in for the admin API, with one owner, one manager who has entries, and one person with none. */
 function fakeApi() {
@@ -19,7 +19,11 @@ function fakeApi() {
   const fetchFn = async (url: string, init: RequestInit) => {
     const path = new URL(url, 'https://x').pathname;
     const body = init.body ? JSON.parse(String(init.body)) : null;
-    calls.push({ method: init.method ?? 'GET', path, body });
+    calls.push({ method: init.method ?? 'GET', path, body, headers: (init.headers ?? {}) as Record<string, string> });
+    if (path === '/api/admin/session') return reply({ token: 'session-token-abcdefghijklmnopqrstuvwxyz', expiresAt: new Date(Date.now() + 30 * 86400_000).toISOString() });
+    if (path === '/api/admin/session/end') return reply({ ok: true });
+    const h = (init.headers ?? {}) as Record<string, string>;
+    if (h['x-admin-session'] && h['x-admin-session'] !== 'session-token-abcdefghijklmnopqrstuvwxyz') return reply({ error: 'session_ended' }, 401);
     if (path === '/api/admin/users' && init.method === 'GET') return reply({ users: [...users], devices: [...devices] });
     let m = /^\/api\/admin\/users\/(\w+)\/records$/.exec(path);
     if (m) return reply({ id: m[1], records: records[m[1]!] });
@@ -52,7 +56,9 @@ function fakeApi() {
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-async function open() {
+beforeEach(() => localStorage.clear());
+
+async function open(opts: { signIn?: boolean } = {}) {
   const api = fakeApi();
   globalThis.fetch = api.fetchFn as typeof fetch;
   TestBed.configureTestingModule({ imports: [SetupPage], providers: [provideRouter([])] });
@@ -67,7 +73,8 @@ async function open() {
     }
   };
   page.key.set('admin-key-0123456789');
-  await page.load();
+  if (opts.signIn) await page.signIn();
+  else await page.load();
   await settle();
   const tap = async (text: string, within: ParentNode = el) => {
     const b = Array.from(within.querySelectorAll('button')).find((x) => x.textContent?.trim() === text) as HTMLButtonElement | undefined;
@@ -124,5 +131,54 @@ describe('setup: editing and removing people', () => {
     await tap('Remove', el.querySelector('.readback')!);
     expect(el.querySelector('.saved')?.textContent).toContain('Pinsan was deleted');
     expect(api.users.some((u) => u.id === 'u3')).toBe(false);
+  });
+});
+
+describe('setup: staying signed in', () => {
+  it('trades the key for a session, keeps only the session, and opens signed in next time', async () => {
+    const first = await open({ signIn: true });
+    const kept = localStorage.getItem('copra-admin-session')!;
+    expect(kept).toContain('session-token-');
+    expect(kept).not.toContain('admin-key-0123456789');
+    expect(first.page.key()).toBe('');
+    expect(first.el.textContent).toContain('Signed in on this device until');
+    TestBed.resetTestingModule();
+
+    // A new visit: no key typed, the list loads with the session.
+    const api = fakeApi();
+    globalThis.fetch = api.fetchFn as typeof fetch;
+    TestBed.configureTestingModule({ imports: [SetupPage], providers: [provideRouter([])] });
+    TestBed.inject(I18n).setLang('en');
+    const fixture = TestBed.createComponent(SetupPage);
+    for (let i = 0; i < 4; i++) {
+      await tick();
+      fixture.detectChanges();
+    }
+    expect(fixture.componentInstance.loaded()).toBe(true);
+    expect(api.calls[0]!.headers['x-admin-session']).toBe('session-token-abcdefghijklmnopqrstuvwxyz');
+    expect(api.calls[0]!.headers['x-admin-key']).toBeUndefined();
+  });
+
+  it('signs out: ends the session on the server and forgets it here', async () => {
+    const { api, page, tap } = await open({ signIn: true });
+    await tap('Sign out');
+    expect(api.calls.some((c) => c.path === '/api/admin/session/end')).toBe(true);
+    expect(localStorage.getItem('copra-admin-session')).toBeNull();
+    expect(page.loaded()).toBe(false);
+  });
+
+  it('asks for the key again when the session has ended', async () => {
+    localStorage.setItem('copra-admin-session', JSON.stringify({ token: 'old-token-abcdefghijklmnopqrstuvwxyz', expiresAt: new Date(Date.now() + 86400_000).toISOString() }));
+    const api = fakeApi();
+    globalThis.fetch = api.fetchFn as typeof fetch;
+    TestBed.configureTestingModule({ imports: [SetupPage], providers: [provideRouter([])] });
+    const fixture = TestBed.createComponent(SetupPage);
+    for (let i = 0; i < 4; i++) {
+      await tick();
+      fixture.detectChanges();
+    }
+    expect(fixture.componentInstance.loaded()).toBe(false);
+    expect(localStorage.getItem('copra-admin-session')).toBeNull();
+    expect((fixture.nativeElement as HTMLElement).querySelector('.error')).toBeNull();
   });
 });
