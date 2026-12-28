@@ -380,9 +380,9 @@ a {
 .top h1 {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* The whole title, on two lines if it must: older eyes shouldn't guess at "Haulers and loa…". */
+  overflow-wrap: anywhere;
+  line-height: 1.2;
 }
 .top-back {
   flex: none;
