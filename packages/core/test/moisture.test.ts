@@ -51,6 +51,9 @@ describe('moisture deduction (PCA AO 02-03)', () => {
     expect(formatPesos(1_854_000)).toBe('₱18,540.00');
     expect(formatPesos(-5)).toBe('-₱0.05');
     expect(formatKg(412_050)).toBe('412.1 kg');
+    expect(formatKg(-0)).toBe('0 kg');
+    expect(formatKg(-40)).toBe('0 kg');
+    expect(formatWeight(-4_000)).toBe('-4 kg');
   });
 });
 

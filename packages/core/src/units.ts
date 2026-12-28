@@ -46,7 +46,8 @@ export function formatPesos(cents: number): string {
 
 /** "1,234.5 kg" style, at most one decimal. */
 export function formatKg(grams: number): string {
-  const kg = Math.round(grams / 100) / 10;
+  // + 0 turns -0 into 0, so nothing ever reads "-0 kg".
+  const kg = Math.round(grams / 100) / 10 + 0;
   return `${kg.toLocaleString('en-US', { maximumFractionDigits: 1 })} kg`;
 }
 
@@ -57,7 +58,7 @@ export function formatKg(grams: number): string {
  */
 export function formatWeight(grams: number): string {
   if (Math.abs(grams) < 1_000_000) return formatKg(grams);
-  const t = Math.round(grams / 10_000) / 100;
+  const t = Math.round(grams / 10_000) / 100 + 0;
   return `${t.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })} t`;
 }
 
