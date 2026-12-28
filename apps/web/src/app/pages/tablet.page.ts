@@ -112,7 +112,10 @@ function initials(name: string): string {
               <span class="offline">{{ 'home.offline' | t }}</span>
             }
           </p>
-          <button type="button" class="btn big manager-link" (click)="go('mgr_who')">{{ 'tab.manager' | t }}</button>
+          <button type="button" class="btn big manager-link" (click)="signingOut.set(false); go('mgr_who')">{{ 'tab.manager' | t }}</button>
+          <!-- Still behind an owner's or the manager's tablet PIN, so loaders can't sign the tablet out. -->
+          <button type="button" class="btn small signout-link" (click)="signingOut.set(true); go('mgr_who')">{{ 'tab.signout' | t }}</button>
+          <p class="hint signout-hint">{{ 'tab.signout_who' | t }}</p>
         }
 
         @case ('message') {
@@ -242,7 +245,7 @@ function initials(name: string): string {
             [yesLabel]="'signout.yes' | t"
             [busy]="busy()"
             (yes)="signOut()"
-            (no)="go('mgr_menu')"
+            (no)="signingOut() ? home() : go('mgr_menu')"
           />
         }
 
@@ -475,6 +478,7 @@ export class TabletPage {
 
   home() {
     this.clearTimers();
+    this.signingOut.set(false);
     this.loader.set(null);
     this.staffUser.set(null);
     this.job.set(null);
@@ -591,6 +595,9 @@ export class TabletPage {
 
   // ---- manager screens --------------------------------------------------------
 
+  /** Set when someone tapped Sign out of this tablet on the start screen: after the PIN, go straight to the question. */
+  readonly signingOut = signal(false);
+
   pickStaff(u: AppUser) {
     this.staffUser.set(u);
     if (!this.books.state().pin.some((p) => p.id === u.id && p.kind === 'staff')) return this.show(this.i18n.t('tab.mgr_no_pin', { name: u.name }));
@@ -599,7 +606,9 @@ export class TabletPage {
 
   async checkStaffPin(pin: string) {
     const u = this.staffUser();
-    if (u && (await this.verify(u.id, pin))) this.go('mgr_menu');
+    if (!u || !(await this.verify(u.id, pin))) return;
+    this.error.set('');
+    this.go(this.signingOut() ? 'signout' : 'mgr_menu');
   }
 
   startAdd() {

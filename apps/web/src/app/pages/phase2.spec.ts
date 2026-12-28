@@ -176,8 +176,6 @@ describe('Site tablet', () => {
     page.leave = () => (left = true);
     (page.books as any).sync = async () => {};
     await until(fixture, () => !!el.textContent?.includes('Manager'));
-    // Nothing on the start screen signs the tablet out.
-    expect(el.textContent).not.toContain('Sign out');
     tap(el, 'button', 'Manager');
     await until(fixture, () => !!el.textContent?.includes('Mang Ramon'));
     tap(el, 'button.pick', 'Mang Ramon');
@@ -185,6 +183,38 @@ describe('Site tablet', () => {
     await typePin(fixture, el, PIN);
     await until(fixture, () => !!el.textContent?.includes('Sign out of this tablet'));
     tap(el, 'button', 'Sign out of this tablet');
+    await until(fixture, () => !!el.textContent?.includes('enter a new setup code from Jomz'));
+    tap(el, 'button', 'Sign out');
+    await until(fixture, () => left);
+    expect(signedOut).toEqual([SITE.userId]);
+  }, 60_000);
+
+  it('signs out from the start screen too, still only after a manager or owner PIN', async () => {
+    const { r } = await books();
+    const { fixture, el, signedOut } = mount(TabletPage, r.get(), SITE);
+    const page = fixture.componentInstance as TabletPage;
+    let left = false;
+    page.leave = () => (left = true);
+    (page.books as any).sync = async () => {};
+    await until(fixture, () => !!el.textContent?.includes('Manager'));
+    expect(el.textContent).toContain('Only an owner or the manager can do this');
+    tap(el, 'button', 'Sign out of this tablet');
+    await until(fixture, () => !!el.textContent?.includes('Mang Ramon'));
+    tap(el, 'button.pick', 'Mang Ramon');
+    await until(fixture, () => !!el.textContent?.includes('enter your tablet PIN'));
+    await typePin(fixture, el, PIN);
+    // Straight to the question, not the manager menu.
+    await until(fixture, () => !!el.textContent?.includes('enter a new setup code from Jomz'));
+    expect(el.textContent).not.toContain('Add a loader');
+    // No goes back to the start screen.
+    tap(el, 'button', 'No');
+    await until(fixture, () => !!el.textContent?.includes('Tap your name'));
+    expect(signedOut).toEqual([]);
+    tap(el, 'button', 'Sign out of this tablet');
+    await until(fixture, () => !!el.textContent?.includes('Mang Ramon'));
+    tap(el, 'button.pick', 'Mang Ramon');
+    await until(fixture, () => !!el.textContent?.includes('enter your tablet PIN'));
+    await typePin(fixture, el, PIN);
     await until(fixture, () => !!el.textContent?.includes('enter a new setup code from Jomz'));
     tap(el, 'button', 'Sign out');
     await until(fixture, () => left);

@@ -672,6 +672,7 @@ export const DICT = {
   'tab.mgr_pin': ['{name}, enter your tablet PIN', '{name}, ilagay ang PIN mo sa tablet', '{name}, isulat ang imong PIN sa tablet'],
   'tab.mgr_no_pin': ['{name} has no tablet PIN yet. Set it on your phone: More, then Settings.', 'Wala pang PIN sa tablet si {name}. I-set sa telepono: Iba pa, tapos Settings.', 'Wala pay PIN sa tablet si {name}. Ibutang sa telepono: Uban pa, dayon Settings.'],
   'tab.signout': ['Sign out of this tablet', 'Mag-sign out sa tablet na ito', 'Mag-sign out niining tablet'],
+  'tab.signout_who': ['Only an owner or the manager can do this, with their tablet PIN.', 'May-ari o manager lang ang puwede, gamit ang PIN nila sa tablet.', 'Tag-iya o manager lang ang makahimo, gamit ang ilang PIN sa tablet.'],
   'tab.signout_q': [
     'Sign this tablet out? To use it again, enter a new setup code from Jomz. Nothing is deleted from the books.',
     'I-sign out ang tablet na ito? Para magamit ulit, ilagay ang bagong setup code mula kay Jomz. Walang mabubura sa libro.',
