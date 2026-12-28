@@ -47,8 +47,11 @@ const TAPS: TimeType[] = ['in', 'lunch', 'break', 'back', 'out'];
           @for (m of missing(); track m.workerId + m.date) {
             <button type="button" class="alert" (click)="fixMissingOut(m.workerId, m.date)">{{ name(m.workerId) }} · {{ date(m.date) }}: {{ 'ldr.no_out' | t }}</button>
           }
-          <button type="button" class="btn primary big" (click)="go('fix_who')">{{ 'ldr.fix' | t }}</button>
-          <button type="button" class="btn big" (click)="startMistake()">{{ 'ldr.mistake_tap' | t }}</button>
+          <!-- Fixing taps is now and then, so the two sit side by side, not as big main buttons. -->
+          <div class="pair">
+            <button type="button" class="btn" (click)="go('fix_who')">{{ 'ldr.fix' | t }}</button>
+            <button type="button" class="btn" (click)="startMistake()">{{ 'ldr.mistake_tap' | t }}</button>
+          </div>
 
           <h2>{{ 'ldr.jobs' | t }}</h2>
           <ul class="rows">

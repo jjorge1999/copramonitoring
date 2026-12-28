@@ -29,7 +29,6 @@ type Mode = 'menu' | 'load' | 'slip' | 'plan';
         @switch (mode()) {
           @case ('menu') {
             <p class="hint">{{ 'deliver.on_hand' | t: { kg: weight(onHandG()) } }}</p>
-            <p class="hint">{{ 'deliver.menu_hint' | t }}</p>
             @for (d of loaded(); track d.id) {
               <button type="button" class="btn big primary" (click)="startSlip(d)">
                 {{ 'deliver.slip_for' | t: { buyer: nameOf(d.buyerId), kg: weight(d.loadedG ?? 0) } }}
