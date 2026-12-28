@@ -62,7 +62,11 @@ jobs:
           # Each build gets a higher version, so an installed app updates in place.
           jq --argjson c "$GITHUB_RUN_NUMBER" '.appVersionCode = $c | .appVersionName = "1.0.\($c)" | .appVersion = "1.0.\($c)"' \
             twa-manifest.json > m.json && mv m.json twa-manifest.json
+          # Bubblewrap looks for the SDK manager under tools/ (the runner has it under cmdline-tools/latest),
+          # and builds with build-tools 36.1.0.
+          [ -e "$ANDROID_HOME/tools" ] || sudo ln -s "$ANDROID_HOME/cmdline-tools/latest" "$ANDROID_HOME/tools"
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.1.0" >/dev/null
           bubblewrap update --skipVersionUpgrade --manifest=./twa-manifest.json
           bubblewrap build --skipPwaValidation --manifest=./twa-manifest.json
           ls -la *.apk
