@@ -91,7 +91,8 @@ function mount<T>(component: new (...a: any[]) => T, start: State, actor: Actor)
     },
   };
   const me = signal({ id: actor.userId, name: 'x', role: actor.role, deviceCode: actor.deviceCode });
-  const fakeSession = { me, isOwner: signal(actor.role === 'owner'), isSite: signal(actor.role === 'site') };
+  const signedOut: string[] = [];
+  const fakeSession = { me, isOwner: signal(actor.role === 'owner'), isSite: signal(actor.role === 'site'), signOut: async () => (signedOut.push(actor.userId), { ok: true }) };
   TestBed.configureTestingModule({
     imports: [component as any],
     providers: [
@@ -104,7 +105,7 @@ function mount<T>(component: new (...a: any[]) => T, start: State, actor: Actor)
   });
   TestBed.inject(I18n).setLang('en');
   const fixture = TestBed.createComponent(component);
-  return { fixture, submitted, state, el: fixture.nativeElement as HTMLElement };
+  return { fixture, submitted, state, signedOut, el: fixture.nativeElement as HTMLElement };
 }
 
 function tap(el: HTMLElement, selector: string, text: string) {
@@ -165,6 +166,29 @@ describe('Site tablet', () => {
     expect(el.textContent).toContain('₱500.00'); // pay so far and the rate
     expect(el.textContent).toContain('This screen closes by itself.');
     expect(el.querySelectorAll('input').length).toBe(0); // read-only
+  }, 60_000);
+
+  it('signs the tablet out only behind a manager or owner PIN', async () => {
+    const { r } = await books();
+    const { fixture, el, signedOut } = mount(TabletPage, r.get(), SITE);
+    const page = fixture.componentInstance as TabletPage;
+    let left = false;
+    page.leave = () => (left = true);
+    (page.books as any).sync = async () => {};
+    await until(fixture, () => !!el.textContent?.includes('Manager'));
+    // Nothing on the start screen signs the tablet out.
+    expect(el.textContent).not.toContain('Sign out');
+    tap(el, 'button', 'Manager');
+    await until(fixture, () => !!el.textContent?.includes('Mang Ramon'));
+    tap(el, 'button.pick', 'Mang Ramon');
+    await until(fixture, () => !!el.textContent?.includes('enter your tablet PIN'));
+    await typePin(fixture, el, PIN);
+    await until(fixture, () => !!el.textContent?.includes('Sign out of this tablet'));
+    tap(el, 'button', 'Sign out of this tablet');
+    await until(fixture, () => !!el.textContent?.includes('enter a new setup code from Jomz'));
+    tap(el, 'button', 'Sign out');
+    await until(fixture, () => left);
+    expect(signedOut).toEqual([SITE.userId]);
   }, 60_000);
 
   it('lets the manager add a loader who picks their own PIN and accepts the rate', async () => {
