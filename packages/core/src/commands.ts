@@ -10,7 +10,7 @@
 import { openAdvancesFor, splitDeduction } from './advances';
 import { holderBalance } from './ledger';
 import { deductionGrams, moistureDeduction } from './moisture';
-import { sellPrice } from './prices';
+import { priceFor, sellPrice } from './prices';
 import { stockSummary } from './stock';
 import { isDateString, isIsoTime, manilaDate } from './time';
 import {
@@ -42,6 +42,7 @@ export const COMMAND_TYPES = [
   'add_farmer',
   'add_buyer',
   'add_worker',
+  'set_farmer_price',
   'set_worker_rate',
   'accept_rate',
   'purchase',
@@ -278,6 +279,12 @@ const handlers: Record<CommandType, Handler> = {
     ];
   },
 
+  set_farmer_price(state, cmd, p, actor) {
+    const farmer = state.farmer.find((f) => f.id === id(p, 'farmerId')) ?? fail('not_found', 'farmer');
+    const mode = oneOf(p, 'mode', ['delivered', 'pickup'] as const);
+    return [farmerPriceRow(cmd, '', farmer.id, mode, int(p, 'centsPerKg', 1, MAX_PRICE)!, actor)];
+  },
+
   set_worker_rate(state, cmd, p, actor) {
     const worker = state.worker.find((w) => w.id === id(p, 'workerId')) ?? fail('not_found', 'worker');
     const rateCents = int(p, 'rateCents', 1, worker.kind === 'hauler' ? MAX_PRICE : 1_000_000);
@@ -299,6 +306,8 @@ const handlers: Record<CommandType, Handler> = {
     const moistureTenths = pctToTenths(num(p, 'moisturePct', 0, 100)!);
     const priceCentsPerKg = int(p, 'priceCentsPerKg', 1, MAX_PRICE)!;
     const sacks = int(p, 'sacks', 0, 10_000, false);
+    const mode = p['mode'] == null ? 'delivered' : oneOf(p, 'mode', ['delivered', 'pickup'] as const);
+    if (p['setFarmerPrice'] != null && typeof p['setFarmerPrice'] !== 'boolean') fail('bad_input', 'setFarmerPrice');
 
     const m = moistureDeduction(moistureTenths);
     if (m.reject) fail('moisture_reject');
@@ -318,6 +327,8 @@ const handlers: Record<CommandType, Handler> = {
     let haulerId: string | null = null;
     let haulCents = 0;
     const hid = id(p, 'haulerId', false);
+    // Hauling is paid only when the business picks the copra up.
+    if (hid && mode !== 'pickup') fail('bad_input', 'haulerId');
     if (hid) {
       const hauler = state.worker.find((w) => w.id === hid && w.kind === 'hauler') ?? fail('not_found', 'hauler');
       const rate = acceptedRateAt(state, hauler.id, cmd.at) ?? fail('rate_not_accepted');
@@ -329,6 +340,7 @@ const handlers: Record<CommandType, Handler> = {
       id: cmd.id,
       ticketNo,
       farmerId: farmer.id,
+      mode,
       sacks,
       grossG,
       moistureTenths,
@@ -348,6 +360,10 @@ const handlers: Record<CommandType, Handler> = {
       ...voidFields(),
     };
     const changes: Change[] = [{ table: 'purchase', op: 'insert', row: { ...row } }];
+    // A price changed on the Buy screen becomes this farmer's price for next time.
+    if (p['setFarmerPrice'] === true && priceFor(state, farmer.id, mode, cmd.at)?.centsPerKg !== priceCentsPerKg) {
+      changes.push(farmerPriceRow(cmd, ':p', farmer.id, mode, priceCentsPerKg, actor));
+    }
     if (cashPaidCents > 0) {
       changes.push(
         money(cmd, ':m', { category: 'farmer_payment', amountCents: cashPaidCents, fromHolder: actor.userId, toHolder: null, linkType: 'purchase', linkId: cmd.id, note: null }, actor, serverNow),
@@ -463,7 +479,7 @@ const handlers: Record<CommandType, Handler> = {
       changes.push({
         table: 'price_change',
         op: 'insert',
-        row: { id: cmd.id + ':p', type: 'sell', buyerId: d.buyerId, centsPerKg: priceCentsPerKg, effectiveAt: cmd.at, changedBy: actor.userId, requestId: null, createdAt: cmd.at },
+        row: { id: cmd.id + ':p', type: 'sell', buyerId: d.buyerId, farmerId: null, mode: null, centsPerKg: priceCentsPerKg, effectiveAt: cmd.at, changedBy: actor.userId, requestId: null, createdAt: cmd.at },
       });
     }
     return changes;
@@ -553,7 +569,7 @@ const handlers: Record<CommandType, Handler> = {
         {
           table: 'price_change',
           op: 'insert',
-          row: { id: cmd.id, type: 'buy', buyerId: null, centsPerKg, effectiveAt: cmd.at, changedBy: actor.userId, requestId: null, createdAt: cmd.at },
+          row: { id: cmd.id, type: 'buy', buyerId: null, farmerId: null, mode: null, centsPerKg, effectiveAt: cmd.at, changedBy: actor.userId, requestId: null, createdAt: cmd.at },
         },
       ];
     }
@@ -586,7 +602,7 @@ const handlers: Record<CommandType, Handler> = {
       changes.push({
         table: 'price_change',
         op: 'insert',
-        row: { id: cmd.id + ':p', type: 'buy', buyerId: null, centsPerKg: req.centsPerKg, effectiveAt: cmd.at, changedBy: actor.userId, requestId: req.id, createdAt: cmd.at },
+        row: { id: cmd.id + ':p', type: 'buy', buyerId: null, farmerId: null, mode: null, centsPerKg: req.centsPerKg, effectiveAt: cmd.at, changedBy: actor.userId, requestId: req.id, createdAt: cmd.at },
       });
     }
     if (req.type === 'advance' && req.refId) {
@@ -754,6 +770,14 @@ const handlers: Record<CommandType, Handler> = {
     return [{ table: 'setting', op: exists ? 'update' : 'insert', row: { key, value: String(value), updatedBy: actor.userId, updatedAt: cmd.at } }];
   },
 };
+
+function farmerPriceRow(cmd: CommandEnvelope, suffix: string, farmerId: string, mode: 'delivered' | 'pickup', centsPerKg: number, actor: Actor): Change {
+  return {
+    table: 'price_change',
+    op: 'insert',
+    row: { id: cmd.id + suffix, type: 'buy', buyerId: null, farmerId, mode, centsPerKg, effectiveAt: cmd.at, changedBy: actor.userId, requestId: null, createdAt: cmd.at },
+  };
+}
 
 function emptyDelivery(cmd: CommandEnvelope, actor: Actor, serverNow: string | null, fields: Record<string, unknown>) {
   return {

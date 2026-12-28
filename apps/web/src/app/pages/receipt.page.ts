@@ -17,6 +17,7 @@ import { TopBar } from '../ui/ui';
         <dl>
           <div class="line"><dt>{{ 'common.date' | t }}</dt><dd>{{ dateTime(p.createdAt) }}</dd></div>
           <div class="line"><dt>{{ 'receipt.farmer' | t }}</dt><dd>{{ name(p.farmerId) }}</dd></div>
+          <div class="line"><dt>{{ 'buy.l_mode' | t }}</dt><dd>{{ (p.mode === 'pickup' ? 'buy.pickup' : 'buy.delivered') | t }}</dd></div>
           <div class="line"><dt>{{ 'buy.l_gross' | t }}</dt><dd>{{ kg(p.grossG) }}</dd></div>
           <div class="line"><dt>{{ 'buy.l_moisture' | t }}</dt><dd>{{ pct(p.moistureTenths) }} → −{{ pct(p.deductionBp / 10) }} ({{ kg(p.deductionG) }})</dd></div>
           <div class="line"><dt>{{ 'buy.l_net' | t }}</dt><dd>{{ kg(p.netG) }}</dd></div>

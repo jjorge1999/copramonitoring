@@ -13,9 +13,9 @@ export const COLUMNS: { readonly [T in TableName]: readonly string[] } = {
     'id', 'workerId', 'payType', 'rateCents', 'status', 'setBy', 'setAt', 'decidedBy', 'acceptedAt',
     'acceptanceSignature', 'createdAt',
   ],
-  price_change: ['id', 'type', 'buyerId', 'centsPerKg', 'effectiveAt', 'changedBy', 'requestId', 'createdAt'],
+  price_change: ['id', 'type', 'buyerId', 'farmerId', 'mode', 'centsPerKg', 'effectiveAt', 'changedBy', 'requestId', 'createdAt'],
   purchase: [
-    'id', 'ticketNo', 'farmerId', 'sacks', 'grossG', 'moistureTenths', 'deductionBp', 'deductionG', 'netG',
+    'id', 'ticketNo', 'farmerId', 'mode', 'sacks', 'grossG', 'moistureTenths', 'deductionBp', 'deductionG', 'netG',
     'priceCentsPerKg', 'amountCents', 'advanceDeductedCents', 'cashPaidCents', 'paidBy', 'haulerId', 'haulCents', 'createdBy', 'createdAt',
     'syncedAt', 'voidedAt', 'voidedBy', 'voidReason',
   ],

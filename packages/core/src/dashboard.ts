@@ -1,7 +1,7 @@
 import { advanceBalances, advancesOwed } from './advances';
 import { cashOnHand, holderBalance, holderBalances, outsideFlows } from './ledger';
 import { weightAfterMoistureChange } from './moisture';
-import { buyPriceAt, sellPrice } from './prices';
+import { buyingByMode, buyPriceAt, priceFor, sellPrice } from './prices';
 import { stockSummary, type StockSummary } from './stock';
 import { daysBetween, manilaDate, manilaMonth, previousMonth } from './time';
 import { EXPENSE_CATEGORIES, live, SETTING_DEFAULTS, type Delivery, type SettingKey, type State } from './types';
@@ -184,10 +184,14 @@ export function healthIndicators(state: State, nowIso: string): Health[] {
     dot: total === 0 || overdue.length === 0 ? 'green' : overdueCents * 10 < total && !overdue.some((b) => b.daysLate > 30) ? 'amber' : 'red',
   });
 
-  // Price gap.
-  const buy = buyPriceAt(state, nowIso);
+  // Price gap: latest selling price minus what a kilo really cost to buy in the last 30 days
+  // (farmer prices differ, and pickups add hauling), or the default price when nothing was bought.
   const sell = sellPrice(state);
-  const gap = buy && sell ? sell.centsPerKg - buy.centsPerKg : null;
+  const recent = buyingByMode(state, new Date(Date.parse(nowIso) - 30 * 86400000).toISOString());
+  const recentNet = recent.reduce((s, m) => s + m.netG, 0);
+  const recentCost = recent.reduce((s, m) => s + m.amountCents + m.haulCents, 0);
+  const buyCost = recentNet ? Math.round((recentCost * 1000) / recentNet) : (buyPriceAt(state, nowIso)?.centsPerKg ?? null);
+  const gap = buyCost != null && sell ? sell.centsPerKg - buyCost : null;
   const target = setting(state, 'target_gap_cents');
   out.push({
     key: 'price_gap',
@@ -370,10 +374,10 @@ export function runChecks(state: State, nowIso: string): Check[] {
     .map((c) => c.id);
   checks.push({ id: 'cash_counts_match', ok: off.length === 0, level: 'warn', refs: off });
 
-  // Purchases paid at a price other than the buying price set for that moment.
+  // Purchases paid at a price other than the one on record for that farmer and way of buying.
   const offPrice = purchases
     .filter((p) => {
-      const price = buyPriceAt(state, p.createdAt);
+      const price = priceFor(state, p.farmerId, p.mode, p.createdAt);
       return price != null && price.centsPerKg !== p.priceCentsPerKg;
     })
     .map((p) => p.id);

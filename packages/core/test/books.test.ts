@@ -12,6 +12,11 @@ import {
   stockSummary,
   workerPay,
   alerts,
+  buyingByMode,
+  farmerPriceHistory,
+  farmerPrices,
+  priceFor,
+  usualMode,
 } from '../src/index';
 import { Books, MANAGER, OWNER, SIG } from './helpers';
 
@@ -210,13 +215,13 @@ describe('haulers paid per kilo', () => {
     const juan = b.run(MANAGER, 'add_worker', { name: 'Juan', kind: 'hauler' }, DAY1);
     const rate = b.state.worker_rate.find((r) => r.workerId === juan)!;
     expect(rate).toMatchObject({ payType: 'per_kg', rateCents: 20, status: 'offered' });
-    expect(b.tryRun(OWNER, 'purchase', { ticketNo: 'A1-000070', farmerId: pedro, grossKg: 500, moisturePct: 6, priceCentsPerKg: 45_00, haulerId: juan }, t(2))).toMatchObject({
+    expect(b.tryRun(OWNER, 'purchase', { ticketNo: 'A1-000070', farmerId: pedro, grossKg: 500, moisturePct: 6, priceCentsPerKg: 45_00, mode: 'pickup', haulerId: juan }, t(2))).toMatchObject({
       ok: false,
       error: 'rate_not_accepted',
     });
     b.run(MANAGER, 'accept_rate', { rateId: rate.id, signature: SIG }, DAY1);
-    b.run(OWNER, 'purchase', { ticketNo: 'A1-000071', farmerId: pedro, grossKg: 500, moisturePct: 6, priceCentsPerKg: 45_00, haulerId: juan }, t(2));
-    b.run(OWNER, 'purchase', { ticketNo: 'A1-000072', farmerId: pedro, grossKg: 250.5, moisturePct: 6, priceCentsPerKg: 45_00, haulerId: juan }, t(3));
+    b.run(OWNER, 'purchase', { ticketNo: 'A1-000071', farmerId: pedro, grossKg: 500, moisturePct: 6, priceCentsPerKg: 45_00, mode: 'pickup', haulerId: juan }, t(2));
+    b.run(OWNER, 'purchase', { ticketNo: 'A1-000072', farmerId: pedro, grossKg: 250.5, moisturePct: 6, priceCentsPerKg: 45_00, mode: 'pickup', haulerId: juan }, t(3));
     const pay = workerPay(b.state, t(3)).find((w) => w.worker.id === juan)!;
     expect(pay.hauledG).toBe(750_500);
     expect(pay.earnedCents).toBe(150_10); // 750.5 kg × ₱0.20
@@ -301,5 +306,60 @@ describe('input checks', () => {
     expect(b.tryRun(OWNER, 'purchase', { ticketNo: 'A1-000101', farmerId: pedro, grossKg: -5, moisturePct: 6, priceCentsPerKg: 45_00 }, t(2))).toMatchObject({ ok: false, error: 'bad_input' });
     expect(b.tryRun(OWNER, 'purchase', { ticketNo: 'bad ticket', farmerId: pedro, grossKg: 5, moisturePct: 6, priceCentsPerKg: 45_00 }, t(2))).toMatchObject({ ok: false, error: 'bad_input' });
     expect(b.tryRun(OWNER, 'cash_out', { category: 'give_cash', amountCents: 100, toHolder: 'nobody' }, t(2))).toMatchObject({ ok: false, error: 'not_found' });
+  });
+});
+
+describe('prices per farmer, pickup or delivered', () => {
+  it('uses the default price for delivered copra until a farmer has their own price', () => {
+    const { b, pedro } = setup();
+    expect(priceFor(b.state, pedro, 'delivered', t(2))).toEqual({ centsPerKg: 45_00, source: 'default' });
+    // A pickup price has no default: it is asked for once.
+    expect(priceFor(b.state, pedro, 'pickup', t(2))).toBeNull();
+  });
+
+  it('remembers a price changed on the Buy screen for that farmer and way of buying', () => {
+    const { b, pedro } = setup();
+    b.run(MANAGER, 'purchase', { ticketNo: 'M1-000200', farmerId: pedro, grossKg: 100, moisturePct: 6, priceCentsPerKg: 43_50, mode: 'pickup', setFarmerPrice: true }, t(2));
+    b.run(MANAGER, 'purchase', { ticketNo: 'M1-000201', farmerId: pedro, grossKg: 100, moisturePct: 6, priceCentsPerKg: 46_00, mode: 'delivered', setFarmerPrice: true }, t(3));
+    expect(priceFor(b.state, pedro, 'pickup', t(4))).toEqual({ centsPerKg: 43_50, source: 'farmer' });
+    expect(priceFor(b.state, pedro, 'delivered', t(4))).toEqual({ centsPerKg: 46_00, source: 'farmer' });
+    expect(usualMode(b.state, pedro)).toBe('delivered');
+    // The manager set it with no approval, and it is logged with who and when.
+    expect(b.state.request).toHaveLength(0);
+    expect(farmerPriceHistory(b.state, pedro).map((c) => [c.mode, c.centsPerKg, c.changedBy])).toEqual([
+      ['delivered', 46_00, MANAGER.userId],
+      ['pickup', 43_50, MANAGER.userId],
+    ]);
+    // Another farmer still gets the default.
+    const maria = b.run(OWNER, 'add_farmer', { name: 'Maria' }, t(4));
+    expect(priceFor(b.state, maria, 'delivered', t(4))?.centsPerKg).toBe(45_00);
+    expect(failing(b)).toEqual([]);
+  });
+
+  it('pays the hauler only on pickups and shows the real cost per kilo of each way', () => {
+    const { b, pedro } = setup();
+    const juan = b.run(OWNER, 'add_worker', { name: 'Juan', kind: 'hauler' }, DAY1);
+    b.run(OWNER, 'accept_rate', { rateId: b.state.worker_rate.find((r) => r.workerId === juan)!.id, signature: SIG }, DAY1);
+    expect(
+      b.tryRun(OWNER, 'purchase', { ticketNo: 'A1-000210', farmerId: pedro, grossKg: 100, moisturePct: 6, priceCentsPerKg: 45_00, mode: 'delivered', haulerId: juan }, t(2)),
+    ).toMatchObject({ ok: false, error: 'bad_input' });
+    b.run(OWNER, 'purchase', { ticketNo: 'A1-000211', farmerId: pedro, grossKg: 1000, moisturePct: 6, priceCentsPerKg: 44_00, mode: 'pickup', haulerId: juan, setFarmerPrice: true }, t(2));
+    b.run(OWNER, 'purchase', { ticketNo: 'A1-000212', farmerId: pedro, grossKg: 1000, moisturePct: 6, priceCentsPerKg: 45_00, mode: 'delivered' }, t(3));
+    const [delivered, pickup] = buyingByMode(b.state);
+    expect(delivered).toMatchObject({ purchases: 1, costPerNetKgCents: 45_00 });
+    // ₱44.00 to the farmer + ₱0.20 hauling = ₱44.20 a kilo.
+    expect(pickup).toMatchObject({ purchases: 1, haulCents: 200_00, costPerNetKgCents: 44_20, pricePerNetKgCents: 44_00 });
+    const row = farmerPrices(b.state, t(4)).find((f) => f.farmerId === pedro)!;
+    expect(row).toMatchObject({ deliveredCents: 45_00, pickupCents: 44_00, ownPrice: true, purchases: 2 });
+    expect(failing(b)).toEqual([]);
+  });
+
+  it('warns when a purchase uses a price other than the one on record, unless it was changed on purpose', () => {
+    const { b, pedro } = setup();
+    b.run(OWNER, 'purchase', { ticketNo: 'A1-000220', farmerId: pedro, grossKg: 10, moisturePct: 6, priceCentsPerKg: 40_00, mode: 'delivered' }, t(2));
+    expect(runChecks(b.state, t(3)).find((c) => c.id === 'purchase_prices')!.ok).toBe(false);
+    const { b: b2, pedro: p2 } = setup();
+    b2.run(OWNER, 'purchase', { ticketNo: 'A1-000221', farmerId: p2, grossKg: 10, moisturePct: 6, priceCentsPerKg: 40_00, mode: 'delivered', setFarmerPrice: true }, t(2));
+    expect(runChecks(b2.state, t(3)).find((c) => c.id === 'purchase_prices')!.ok).toBe(true);
   });
 });

@@ -18,6 +18,8 @@ import { NumberInput, ReadBack, TopBar, errorKey } from '../ui/ui';
       @switch (step()) {
         @case ('enter') {
           <p class="hint">{{ 'price.now' | t: { price: current() } }}</p>
+          <p class="hint">{{ 'price.per_farmer' | t }}</p>
+          <a class="btn" routerLink="/list/prices">{{ 'list.prices' | t }}</a>
           <app-number [label]="'price.new' | t" unit="₱/kg" [(value)]="price" (enter)="price() && step.set('check')" />
           <button type="button" class="btn primary big" [disabled]="!price()" (click)="step.set('check')">{{ 'common.next' | t }}</button>
           <h2>{{ 'price.history' | t }}</h2>

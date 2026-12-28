@@ -54,24 +54,34 @@ function setup<T>(component: new (...a: any[]) => T) {
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
+function tap(el: HTMLElement, selector: string, text: string) {
+  const b = Array.from(el.querySelectorAll(selector)).find((x) => x.textContent?.includes(text)) as HTMLButtonElement | undefined;
+  if (!b) throw new Error(`no ${selector} with ${text}`);
+  b.click();
+}
+
+function type(el: HTMLElement, value: string) {
+  const box = el.querySelector('input.num') as HTMLInputElement;
+  box.value = value;
+  box.dispatchEvent(new Event('input'));
+}
+
 describe('Buy screen', () => {
-  it('asks three things and works out the rest on the read-back', async () => {
+  it('asks four things and works out the rest on the read-back', async () => {
     const { fixture, el, submitted } = setup(BuyPage);
     await fixture.whenStable();
-    expect(el.textContent).toContain('Price today: ₱45.00/kg');
-
-    (Array.from(el.querySelectorAll('button.pick')).find((b) => b.textContent?.includes('Pedro Santos')) as HTMLButtonElement).click();
+    tap(el, 'button.pick', 'Pedro Santos');
     await fixture.whenStable();
-    let box = el.querySelector('input.num') as HTMLInputElement;
-    box.value = '412';
-    box.dispatchEvent(new Event('input'));
+    // Pickup or delivered, each with this farmer's price.
+    expect(el.textContent).toContain('₱45.00/kg');
+    expect(el.textContent).toContain('no price yet');
+    tap(el, 'button.pick', 'Delivered');
+    await fixture.whenStable();
+    type(el, '412');
     await fixture.whenStable();
     (el.querySelector('button.primary') as HTMLButtonElement).click();
     await fixture.whenStable();
-
-    box = el.querySelector('input.num') as HTMLInputElement;
-    box.value = '12';
-    box.dispatchEvent(new Event('input'));
+    type(el, '12');
     await fixture.whenStable();
     (el.querySelector('button.primary') as HTMLButtonElement).click();
     await fixture.whenStable();
@@ -79,31 +89,60 @@ describe('Buy screen', () => {
     const text = el.querySelector('.readback')!.textContent!;
     expect(text).toContain('Pedro Santos sold 412 kg. Pay ₱17,056.80 in cash.');
     expect(text).toContain('379 kg');
+    expect(text).toContain('usual price');
     expect(text).toContain('Entered by');
 
     (el.querySelector('button.yes') as HTMLButtonElement).click();
     await tick();
     await fixture.whenStable();
     expect(submitted).toEqual([
-      { type: 'purchase', payload: { ticketNo: 'D1-000001', farmerId: 'cmd-farmer-001', grossKg: 412, moisturePct: 12, priceCentsPerKg: 4500, advanceDeductCents: 0 } },
+      {
+        type: 'purchase',
+        payload: { ticketNo: 'D1-000001', farmerId: 'cmd-farmer-001', mode: 'delivered', grossKg: 412, moisturePct: 12, priceCentsPerKg: 4500, advanceDeductCents: 0 },
+      },
     ]);
     expect(el.textContent).toContain('Ticket D1-000001');
+  });
+
+  it('asks a farmer’s pickup price once and remembers it', async () => {
+    const { fixture, el, submitted } = setup(BuyPage);
+    await fixture.whenStable();
+    tap(el, 'button.pick', 'Pedro Santos');
+    await fixture.whenStable();
+    tap(el, 'button.pick', 'Pickup');
+    await fixture.whenStable();
+    type(el, '100');
+    await fixture.whenStable();
+    (el.querySelector('button.primary') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    type(el, '6');
+    await fixture.whenStable();
+    (el.querySelector('button.primary') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(el.textContent).toContain('Price per kilo for Pedro Santos, pickup');
+    type(el, '43.50');
+    await fixture.whenStable();
+    (el.querySelector('button.primary') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    expect(el.querySelector('.readback')!.textContent).toContain('Pay ₱4,350.00');
+    (el.querySelector('button.yes') as HTMLButtonElement).click();
+    await tick();
+    await fixture.whenStable();
+    expect(submitted[0]!.payload).toMatchObject({ mode: 'pickup', priceCentsPerKg: 4350, setFarmerPrice: true });
   });
 
   it('stops at 14% moisture', async () => {
     const { fixture, el } = setup(BuyPage);
     await fixture.whenStable();
-    (el.querySelector('button.pick') as HTMLButtonElement).click();
+    tap(el, 'button.pick', 'Pedro Santos');
     await fixture.whenStable();
-    let box = el.querySelector('input.num') as HTMLInputElement;
-    box.value = '100';
-    box.dispatchEvent(new Event('input'));
+    tap(el, 'button.pick', 'Delivered');
+    await fixture.whenStable();
+    type(el, '100');
     await fixture.whenStable();
     (el.querySelector('button.primary') as HTMLButtonElement).click();
     await fixture.whenStable();
-    box = el.querySelector('input.num') as HTMLInputElement;
-    box.value = '14';
-    box.dispatchEvent(new Event('input'));
+    type(el, '14');
     await fixture.whenStable();
     expect(el.textContent).toContain('must be rejected');
     expect((el.querySelector('button.primary') as HTMLButtonElement).disabled).toBe(true);

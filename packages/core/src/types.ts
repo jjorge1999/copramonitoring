@@ -75,6 +75,10 @@ export interface PriceChange {
   id: string;
   type: 'buy' | 'sell';
   buyerId: string | null;
+  /** Set for a price agreed with one farmer; null for the default buying price. */
+  farmerId: string | null;
+  /** For a farmer's price: whether it is for copra picked up or delivered to the warehouse. Null for the default (delivered) price and selling prices. */
+  mode: PurchaseMode | null;
   /** Price per kilo of copra at 6% moisture (net kilos). */
   centsPerKg: number;
   effectiveAt: string;
@@ -83,10 +87,17 @@ export interface PriceChange {
   createdAt: string;
 }
 
+/**
+ * 'delivered': the farmer brings the copra to the warehouse. 'pickup': the business
+ * fetches it, which costs hauling, so the farmer gets a lower price.
+ */
+export type PurchaseMode = 'delivered' | 'pickup';
+
 export interface Purchase extends Voidable {
   id: string;
   ticketNo: string;
   farmerId: string;
+  mode: PurchaseMode;
   sacks: number | null;
   grossG: number;
   moistureTenths: number;
@@ -99,7 +110,7 @@ export interface Purchase extends Voidable {
   cashPaidCents: number;
   /** Whose cash paid the farmer. */
   paidBy: string;
-  /** Worker who hauled this copra to the warehouse, paid per kilo. */
+  /** Worker who hauled this copra to the warehouse, paid per kilo (pickups only). */
   haulerId: string | null;
   /** Hauling pay for this purchase: weighed kilos × the hauler's accepted rate. Part of the copra's cost. */
   haulCents: number;

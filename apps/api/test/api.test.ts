@@ -150,6 +150,25 @@ describe('entries from the app', () => {
     expect(audit.map((a) => a.table_name)).toEqual(expect.arrayContaining(['request', 'advance', 'delivery']));
   });
 
+  it("saves a pickup at the farmer's own price and remembers it", async () => {
+    const mgr = await person('Manager', 'manager');
+    const farmer = cmd('add_farmer', { name: 'Pedro Santos' });
+    const r = await call('POST', '/api/commands', {
+      token: mgr.token,
+      body: {
+        commands: [
+          farmer,
+          cmd('purchase', { ticketNo: `${mgr.deviceCode}-000001`, farmerId: farmer.id, grossKg: 100, moisturePct: 6, priceCentsPerKg: 43_50, mode: 'pickup', setFarmerPrice: true }),
+        ],
+      },
+    });
+    expect(r.data.results.map((x: any) => x.ok)).toEqual([true, true]);
+    const s = (await call('GET', '/api/state', { token: mgr.token })).data.state as State;
+    expect(s.purchase[0]).toMatchObject({ mode: 'pickup', priceCentsPerKg: 43_50 });
+    expect(s.price_change).toEqual([expect.objectContaining({ type: 'buy', farmerId: farmer.id, mode: 'pickup', centsPerKg: 43_50, changedBy: mgr.id })]);
+    expect(s.request).toHaveLength(0);
+  });
+
   it('treats a resent command as already done', async () => {
     const nanay = await person('Nanay', 'owner');
     const c = cmd('cash_in', { category: 'capital_in', amountCents: 500_00 });

@@ -2,7 +2,9 @@ import { Component, computed, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import {
   advanceBalances,
+  buyingByMode,
   cashBook,
+  farmerPrices,
   deliveryResult,
   healthIndicators,
   holderBalances,
@@ -22,7 +24,7 @@ import { nameOf } from '../core/names';
 import { SessionService } from '../core/session.service';
 import { TopBar, errorKey } from '../ui/ui';
 
-type Kind = 'cash' | 'stock' | 'purchases' | 'deliveries' | 'advances' | 'profit' | 'health';
+type Kind = 'cash' | 'stock' | 'purchases' | 'deliveries' | 'advances' | 'profit' | 'health' | 'prices' | 'price_log';
 
 interface Row {
   id: string;
@@ -133,6 +135,20 @@ export class ListPage {
           { label: t('list.last_month'), value: pesos(last.profitCents), strong: false },
         ];
       }
+      case 'prices': {
+        // Pickup against delivered over the last 30 days: what was paid, and the real cost with hauling.
+        const from = new Date(Date.now() - 30 * 86400000).toISOString();
+        return buyingByMode(s, from).map((m) => ({
+          label: t('list.mode_line', {
+            mode: t(m.mode === 'pickup' ? 'buy.pickup' : 'buy.delivered'),
+            kg: kg(m.grossG),
+            price: m.pricePerNetKgCents != null ? perKg(m.pricePerNetKgCents) : '—',
+            cost: m.costPerNetKgCents != null ? perKg(m.costPerNetKgCents) : '—',
+          }),
+          value: '',
+          strong: false,
+        }));
+      }
       case 'advances':
         return [{ label: t('home.advances'), value: pesos(advanceBalances(s, now).reduce((a, b) => a + Math.max(0, b.balanceCents), 0)), strong: true }];
       default:
@@ -167,7 +183,7 @@ export class ListPage {
             id: p.id,
             main: `${p.ticketNo} · ${nameOf(s, p.farmerId)}`,
             side: kg(p.grossG),
-            sub: `${dateTime(p.createdAt)} · ${pct(p.moistureTenths)} · ${perKg(p.priceCentsPerKg)} · ${pesos(p.amountCents)}${p.haulerId ? ` · ${nameOf(s, p.haulerId)}` : ''}${p.voidReason ? ` · ${t('list.voided', { why: p.voidReason })}` : ''}`,
+            sub: `${dateTime(p.createdAt)} · ${t(p.mode === 'pickup' ? 'buy.pickup' : 'buy.delivered')} · ${pct(p.moistureTenths)} · ${perKg(p.priceCentsPerKg)} · ${pesos(p.amountCents)}${p.haulerId ? ` · ${nameOf(s, p.haulerId)}` : ''}${p.voidReason ? ` · ${t('list.voided', { why: p.voidReason })}` : ''}`,
             voided: !!p.voidedAt,
             voidTarget: this.canVoid(p.createdBy, p.createdAt) ? 'purchase' : undefined,
             link: ['/receipt', 'purchase', p.id],
@@ -222,6 +238,32 @@ export class ListPage {
             const r = deliveryResult(d, stockSummary(s));
             return { id: d.id, main: `${d.ticketNo} · ${nameOf(s, d.buyerId)}`, side: pesos(r.marginCents ?? 0), sub: `${dateTime(d.settledAt!)} · ${t('list.received', { amount: pesos(d.receivedCents ?? 0) })}` };
           });
+      case 'prices':
+        return farmerPrices(s, now).map((f) => ({
+          id: f.farmerId,
+          main: nameOf(s, f.farmerId),
+          side: t('list.farmer_prices', {
+            delivered: f.deliveredCents != null ? perKg(f.deliveredCents) : '—',
+            pickup: f.pickupCents != null ? perKg(f.pickupCents) : '—',
+          }),
+          sub: t('list.farmer_sub', {
+            mode: t(f.usual === 'pickup' ? 'buy.pickup' : 'buy.delivered'),
+            kg: kg(f.grossG),
+            avg: f.avgPaidPerNetKgCents != null ? perKg(f.avgPaidPerNetKgCents) : '—',
+            diff: f.vsDefaultCents != null ? `${f.vsDefaultCents >= 0 ? '+' : '−'}${perKg(Math.abs(f.vsDefaultCents))}` : '—',
+          }),
+          link: ['/list', 'price_log'],
+        }));
+      case 'price_log':
+        return s.price_change
+          .filter((c) => c.type === 'buy')
+          .sort((a, b) => b.effectiveAt.localeCompare(a.effectiveAt))
+          .map((c) => ({
+            id: c.id,
+            main: c.farmerId ? nameOf(s, c.farmerId) : t('buy.price_default'),
+            side: perKg(c.centsPerKg),
+            sub: `${dateTime(c.effectiveAt)} · ${t('list.price_set', { mode: t(c.mode === 'pickup' ? 'buy.pickup' : 'buy.delivered'), name: nameOf(s, c.changedBy) })}`,
+          }));
       case 'health':
         return healthIndicators(s, now).map((h) => ({ id: h.key, main: t(`health.${h.key}` as Key), side: this.healthValue(h), sub: t(`dot.${h.dot}` as Key) }));
       default:

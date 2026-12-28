@@ -20,6 +20,7 @@ import { TopBar } from '../ui/ui';
       @if (session.isOwner()) {
         <a class="btn big" routerLink="/capital">{{ 'more.capital' | t }}</a>
       }
+      <a class="btn big" routerLink="/list/prices">{{ 'list.prices' | t }}</a>
       <a class="btn big" routerLink="/list/purchases">{{ 'list.purchases' | t }}</a>
       <a class="btn big" routerLink="/list/deliveries">{{ 'list.deliveries' | t }}</a>
       <a class="btn big" routerLink="/list/cash">{{ 'list.cash' | t }}</a>
