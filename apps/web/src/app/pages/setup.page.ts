@@ -67,6 +67,7 @@ interface AdminDevice {
           <button type="button" class="btn" [disabled]="!name().trim()" (click)="add('owner')">{{ 'role.owner' | t }}</button>
           <button type="button" class="btn" [disabled]="!name().trim()" (click)="add('manager')">{{ 'role.manager' | t }}</button>
         </div>
+        <button type="button" class="btn big" (click)="name.set(name().trim() || 'Site tablet'); add('site')">{{ 'setup.add_tablet' | t }}</button>
       }
       @if (error()) {
         <p class="error">{{ error() }}</p>
@@ -110,7 +111,7 @@ export class SetupPage {
     }
   }
 
-  async add(role: 'owner' | 'manager') {
+  async add(role: 'owner' | 'manager' | 'site') {
     try {
       await this.call('POST', '/api/admin/users', { name: this.name().trim(), role });
       this.name.set('');

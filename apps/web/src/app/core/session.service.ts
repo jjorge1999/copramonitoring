@@ -2,6 +2,7 @@ import { Injectable, computed, signal } from '@angular/core';
 import type { Role } from '@copra/core';
 import { environment } from '../../environments/environment';
 import { kv } from './store';
+import { b64url, fromB64url, pinHash } from './pin';
 
 export interface Me {
   id: string;
@@ -27,31 +28,10 @@ interface LockState {
   lockedUntil: number;
 }
 
-const PIN_ITERATIONS = 150_000;
 const MAX_TRIES = 5;
 const LOCKOUT_MS = 5 * 60_000;
 /** Ask for the PIN or fingerprint again after this long away from the app. */
 const IDLE_MS = 3 * 60_000;
-
-function b64url(bytes: ArrayBuffer | Uint8Array): string {
-  const a = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  let s = '';
-  for (const b of a) s += String.fromCharCode(b);
-  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
-function fromB64url(s: string): Uint8Array<ArrayBuffer> {
-  const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/'));
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
-
-async function pinHash(pin: string, salt: string): Promise<string> {
-  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']);
-  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: fromB64url(salt), iterations: PIN_ITERATIONS }, key, 256);
-  return b64url(bits);
-}
 
 /**
  * Who is using this phone, and the screen lock.
@@ -70,6 +50,7 @@ export class SessionService {
   readonly unlocked = signal(false);
   readonly me = computed(() => this.device()?.me ?? null);
   readonly isOwner = computed(() => this.me()?.role === 'owner');
+  readonly isSite = computed(() => this.me()?.role === 'site');
 
   private lock: LockSettings | null = null;
   private hiddenAt = 0;

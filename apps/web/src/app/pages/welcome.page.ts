@@ -79,6 +79,11 @@ export class WelcomePage {
       return;
     }
     await this.books.init();
+    // The site tablet is shared: loaders use their own PINs, so it gets no phone PIN.
+    if (this.session.isSite()) {
+      void this.router.navigateByUrl('/tablet');
+      return;
+    }
     this.step.set('pin');
   }
 

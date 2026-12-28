@@ -1,22 +1,24 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { acceptedRateAt, openAdvancesFor, openRate, setting, workerPay, type Worker, type WorkerRate } from '@copra/core';
+import { RouterLink } from '@angular/router';
+import { acceptedRateAt, manilaDate, openRate, payWeekOf, setting, workDays, workerPay, type Worker, type WorkerRate } from '@copra/core';
 import { BooksService } from '../core/books.service';
 import { kg, perKg, pesos } from '../core/format';
 import { I18n, TPipe } from '../core/i18n';
 import { SessionService } from '../core/session.service';
 import { NumberInput, ReadBack, SignaturePad, TopBar, errorKey } from '../ui/ui';
 
-type Mode = 'list' | 'add' | 'accept' | 'pay' | 'rate';
+type Mode = 'list' | 'add' | 'accept' | 'rate';
 
 /**
  * Workers who are not app users. Haulers bring copra to the warehouse and are
  * paid per kilo; their pay builds up from the purchases they hauled. Loaders
- * are paid per day. Each worker accepts their rate (finger signature) before
- * it counts. The site tablet for loaders' time comes in phase 2.
+ * are paid per day, from the days they timed in on the site tablet. Each worker
+ * accepts their rate (finger signature) before it counts. Paying is done on the
+ * weekly pay sheet.
  */
 @Component({
   selector: 'app-workers',
-  imports: [TPipe, TopBar, NumberInput, ReadBack, SignaturePad],
+  imports: [TPipe, TopBar, NumberInput, ReadBack, SignaturePad, RouterLink],
   template: `
     <app-top [title]="'more.workers' | t" [back]="mode() === 'list' ? null : backFn" />
     <main class="page">
@@ -28,6 +30,8 @@ type Mode = 'list' | 'add' | 'accept' | 'pay' | 'rate';
               <p>{{ row.rateText }}</p>
               @if (row.worker.kind === 'hauler') {
                 <p>{{ 'workers.hauled' | t: { kg: kg(row.pay.hauledG), earned: pesos(row.pay.earnedCents), due: pesos(row.pay.dueCents) } }}</p>
+              } @else {
+                <p>{{ 'workers.days_week' | t: { days: row.daysThisWeek, earned: pesos(row.pay.earnedCents), due: pesos(row.pay.dueCents) } }}</p>
               }
               @if (row.pay.advanceOwedCents) {
                 <p>{{ 'workers.owes' | t: { amount: pesos(row.pay.advanceOwedCents) } }}</p>
@@ -35,8 +39,8 @@ type Mode = 'list' | 'add' | 'accept' | 'pay' | 'rate';
               @if (row.offered) {
                 <button type="button" class="btn primary big" (click)="startAccept(row.worker, row.offered)">{{ 'workers.accept_btn' | t: { name: row.worker.name } }}</button>
               }
-              @if (row.pay.rate && (row.worker.kind === 'loader' || row.pay.dueCents > 0)) {
-                <button type="button" class="btn big" (click)="startPay(row.worker)">{{ 'workers.pay_btn' | t }}</button>
+              @if (row.pay.dueCents > 0) {
+                <a class="btn big" routerLink="/pay">{{ 'workers.pay_btn' | t }}</a>
               }
               <button type="button" class="btn small" (click)="startRate(row.worker)">{{ 'workers.rate_btn' | t }}</button>
             </section>
@@ -76,15 +80,6 @@ type Mode = 'list' | 'add' | 'accept' | 'pay' | 'rate';
           <button type="button" class="btn yes big" [disabled]="!signature()" (click)="saveAccept()">{{ 'workers.accept_save' | t }}</button>
         }
 
-        @case ('pay') {
-          @if (worker()?.kind === 'loader' && days() == null) {
-            <app-number [label]="'workers.days' | t" [unit]="'workers.day' | t" [(value)]="daysInput" (enter)="daysInput() && days.set(daysInput())" />
-            <button type="button" class="btn primary big" [disabled]="!daysInput()" (click)="days.set(daysInput())">{{ 'common.next' | t }}</button>
-          } @else {
-            <app-readback [sentence]="paySentence()" [lines]="payLines()" [error]="error()" (yes)="savePay()" (no)="mode.set('list')" />
-          }
-        }
-
         @case ('rate') {
           @if (!rateDone()) {
             <app-number [label]="(worker()?.kind === 'hauler' ? 'workers.rate_kg' : 'workers.rate_day') | t" unit="₱" [(value)]="rate" (enter)="rate() && rateDone.set(true)" />
@@ -114,8 +109,6 @@ export class WorkersPage {
   readonly rate = signal<number | null>(null);
   readonly rateDone = signal(false);
   readonly signature = signal<string | null>(null);
-  readonly daysInput = signal<number | null>(null);
-  readonly days = signal<number | null>(null);
   readonly error = signal('');
 
   readonly backFn = () => this.mode.set('list');
@@ -131,7 +124,9 @@ export class WorkersPage {
       let rateText = accepted ? this.rateText(accepted) : this.i18n.t('workers.no_rate');
       if (open?.status === 'pending') rateText += ` · ${this.i18n.t('workers.rate_pending', { rate: this.rateText(open) })}`;
       if (open?.status === 'offered') rateText += ` · ${this.i18n.t('workers.rate_offered', { rate: this.rateText(open) })}`;
-      return { worker: w, pay: p, rateText, offered: open?.status === 'offered' ? open : null };
+      const week = payWeekOf(s, manilaDate(now));
+      const daysThisWeek = w.kind === 'loader' ? workDays(s, w.id, week.start, week.end).length : 0;
+      return { worker: w, pay: p, rateText, daysThisWeek, offered: open?.status === 'offered' ? open : null };
     });
   });
 
@@ -157,8 +152,6 @@ export class WorkersPage {
     this.rate.set(null);
     this.rateDone.set(false);
     this.signature.set(null);
-    this.daysInput.set(null);
-    this.days.set(null);
   }
 
   startAdd() {
@@ -201,48 +194,6 @@ export class WorkersPage {
 
   async saveAccept() {
     const r = await this.books.submit('accept_rate', { rateId: this.offered()!.id, signature: this.signature() });
-    if (!r.ok) return this.error.set(this.i18n.t(errorKey(r.error)));
-    this.mode.set('list');
-  }
-
-  startPay(w: Worker) {
-    this.resetForm();
-    this.worker.set(w);
-    this.mode.set('pay');
-  }
-
-  /** What the pay comes to: hauling pay due, or days × rate, minus any advance. */
-  readonly payCalc = computed(() => {
-    const w = this.worker();
-    if (!w) return null;
-    const s = this.books.state();
-    const now = new Date().toISOString();
-    const p = workerPay(s, now).find((x) => x.worker.id === w.id)!;
-    const gross = w.kind === 'hauler' ? p.dueCents : Math.round((this.days() ?? 0) * (p.rate?.rateCents ?? 0));
-    const owed = openAdvancesFor(s, 'worker', w.id, 'pay', now).reduce((sum, b) => sum + b.balanceCents, 0);
-    const deduct = Math.min(gross, owed);
-    return { gross, deduct, cash: gross - deduct };
-  });
-
-  readonly paySentence = computed(() => this.i18n.t('workers.pay_readback', { name: this.worker()?.name ?? '', amount: pesos(this.payCalc()?.cash ?? 0) }));
-  readonly payLines = computed(() => {
-    const c = this.payCalc();
-    if (!c) return [];
-    return [
-      { label: this.i18n.t(this.worker()?.kind === 'hauler' ? 'workers.l_hauling' : 'workers.l_days', { days: this.days() ?? 0 }), value: pesos(c.gross) },
-      ...(c.deduct ? [{ label: this.i18n.t('buy.l_advance'), value: `−${pesos(c.deduct)}` }] : []),
-      { label: this.i18n.t('buy.l_cash'), value: pesos(c.cash), strong: true },
-    ];
-  });
-
-  async savePay() {
-    const w = this.worker()!;
-    const c = this.payCalc()!;
-    const r = await this.books.submit('pay_worker', {
-      workerId: w.id,
-      ...(w.kind === 'hauler' ? { grossCents: c.gross } : { days: this.days() }),
-      advanceDeductCents: c.deduct,
-    });
     if (!r.ok) return this.error.set(this.i18n.t(errorKey(r.error)));
     this.mode.set('list');
   }

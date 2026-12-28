@@ -69,7 +69,8 @@ export class LockPage {
   readonly waiting = signal(false);
 
   constructor() {
-    if (!this.session.device() || !this.session.hasPin()) void this.router.navigateByUrl('/welcome');
+    if (this.session.isSite()) void this.router.navigateByUrl('/tablet');
+    else if (!this.session.device() || !this.session.hasPin()) void this.router.navigateByUrl('/welcome');
     else if (this.session.unlocked()) void this.router.navigateByUrl('/');
     afterNextRender(() => {
       if (this.session.hasFingerprint()) void this.finger();

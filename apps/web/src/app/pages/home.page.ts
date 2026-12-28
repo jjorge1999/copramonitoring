@@ -23,6 +23,7 @@ const ALERT_LINK: Record<AlertKind, string> = {
   check_failed: '/checks',
   price_not_set: '/price',
   delivery_to_settle: '/deliver',
+  time_out_missing: '/loaders',
 };
 
 @Component({

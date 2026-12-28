@@ -2,7 +2,7 @@
 
 A simple app for a family copra business: what was bought, what is in the bodega, what was delivered and at what price, and where every peso went. Made for older owners and an older manager: big buttons, one question per screen, a plain read-back before saving, and labels in Filipino, Bisaya and English.
 
-This is **phase 1 (copra and money)** from the plan doc *Copra monitoring app: research and plan*.
+This is **phase 1 (copra and money)** and **phase 2 (advances and loaders)** from the plan doc *Copra monitoring app: research and plan*.
 
 ## What phase 1 does
 
@@ -18,7 +18,16 @@ This is **phase 1 (copra and money)** from the plan doc *Copra monitoring app: r
 - **Works without signal**: entries are saved on the phone and sent when signal returns. Ticket numbers carry the phone's code (D2-000154) so they never clash.
 - **Sign-in**: Jomz sets each phone up once with a one-time code; after that a 4-digit PIN or the phone's fingerprint/face opens the app. 5 wrong PINs lock it for 5 minutes. Lost phone: Jomz removes it on the setup screen.
 
-Not in phase 1 (per the plan): interest on advances, the site tablet for loaders' time, weekly pay sheet, lots and drying batches, stock counts, receipt photos (R2), push or text alerts.
+## What phase 2 adds
+
+- **Interest on advances (optional)**: on the signing screen the owner picks no interest, a rate per month, or a rate per year. Before anyone signs, the app shows the interest in pesos, the simple yearly rate and the total to pay back; rates above 24% a year get a caution. It is simple interest on the amount from the signing day to the due date, and it stops at the due date. The total is written into the signed terms (the server refuses terms that do not show it) and into the fingerprint. Repayments go to interest first; the agreement page shows a statement (amount lent, interest, paid toward each, still owed), and interest received counts in profit.
+- **Site tablet** (`/tablet`): one shared tablet at the warehouse, set up by Jomz as **Add the site tablet** on `/setup`. It shows only the loader screens and gets only loader data from the server (no money, purchases or signatures). Loaders tap their name and type their own 4-digit PIN, then **Time in**, **Lunch**, **Short break**, **Back to work**, **Loading done** or **Time out**. Lunch and breaks are plain entries: no timer, no limits. Time in needs an accepted daily rate first; a new rate is offered and signed on the tablet. **My record** shows, read-only and in big text, days worked this pay week, pay earned so far, advance still owed and the daily rate, then closes by itself. Five wrong PINs lock that person for 5 minutes.
+- **Manager on the tablet**: owners and the manager set a separate tablet PIN on their phone (Settings). On the tablet, **Manager** → their PIN → **Add a loader** (name, usual rate or a different one, which goes to the owners first) → the loader picks their own PIN, with the manager there, and accepts the rate; or **Reset a loader's PIN**. PINs leave a device only as PBKDF2 hashes.
+- **Loading work**: every planned or loaded truck becomes a loading job on the tablet by itself; the manager can add other loading work. Loaders mark what they finished.
+- **Loaders today** (More → Loaders today): who is in, lunch, breaks and time out; **Add a missed tap** with the reason, and **Mark a tap as a mistake**. Days without a time out show as an alert. Days already paid cannot be changed.
+- **Weekly pay sheet** (More → Weekly pay sheet): loaders are paid days × the daily rate they had accepted before each time in; haulers ₱0.20 per kilo (or their accepted rate) on the pickups they hauled that week. Advances repaid from pay (with interest) are taken off. One tap and a read-back pays a person and records the cash out, the payslip and the advance repayment. A week can be paid in parts, and nothing is paid twice. The owners pick the first day of the pay week in Settings (Monday by default).
+
+Not yet (per the plan): lots and drying batches, stock counts, margin per delivery with loader pay, receipt photos (R2), loader photos on the tablet, push or text alerts.
 
 ## Layout
 
@@ -47,7 +56,7 @@ npm run dev:api
 npm run dev:web
 ```
 
-Then open http://localhost:4200/setup, enter the admin key, add a person, make a setup code, and type it at http://localhost:4200/welcome.
+Then open http://localhost:4200/setup, enter the admin key, add a person, make a setup code, and type it at http://localhost:4200/welcome. For the site tablet, use **Add the site tablet**, make its setup code and type it on the tablet; it opens on `/tablet`.
 
 ## Tests
 
