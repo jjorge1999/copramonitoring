@@ -12,6 +12,7 @@ export const DICT = {
   'common.next': ['Next', 'Susunod', 'Sunod'],
   'common.back': ['Back', 'Bumalik', 'Balik'],
   'common.home': ['Home', 'Bahay', 'Balay'],
+  'common.you_are_here': ['You are here', 'Nandito ka', 'Ania ka dinhi'],
   'common.save': ['Save', 'I-save', 'I-save'],
   'common.saved': ['Saved.', 'Na-save na.', 'Na-save na.'],
   'common.skip': ['Skip', 'Laktawan', 'Laktawan'],
