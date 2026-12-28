@@ -106,13 +106,24 @@ interface AdminSession {
                   <small>{{ 'setup.code_hint' | t }}</small>
                 </div>
               }
-              @for (d of devicesOf(u.id); track d.id) {
-                <div class="row-main device" [class.voided]="d.revoked_at">
+              @for (d of activeDevicesOf(u.id); track d.id) {
+                <div class="row-main device">
                   <small>{{ deviceLine(d) }}</small>
-                  @if (!d.revoked_at) {
-                    <button type="button" class="btn small no" (click)="revoke(d.id)">{{ 'setup.remove_phone' | t }}</button>
-                  }
+                  <button type="button" class="btn small no" (click)="revoke(d.id)">{{ 'setup.remove_phone' | t }}</button>
                 </div>
+              }
+              @if (oldDevicesOf(u.id); as old) {
+                @if (old.length) {
+                  <!-- Signed-out phones stay out of the way until someone opens them. -->
+                  <details class="old-devices">
+                    <summary>{{ 'setup.old_devices' | t: { n: old.length } }}</summary>
+                    @for (d of old; track d.id) {
+                      <div class="row-main device voided">
+                        <small>{{ deviceLine(d) }}</small>
+                      </div>
+                    }
+                  </details>
+                }
               }
               <div class="card-actions">
                 <button type="button" class="btn small" (click)="startEdit(u)">{{ 'setup.edit' | t }}</button>
@@ -281,6 +292,16 @@ export class SetupPage {
     return this.devices().filter((d) => d.user_id === userId);
   }
 
+  /** Phones and tablets that are signed in now: shown first. */
+  activeDevicesOf(userId: string) {
+    return this.devicesOf(userId).filter((d) => !d.revoked_at);
+  }
+
+  /** Phones and tablets that were signed out: kept, but tucked away. */
+  oldDevicesOf(userId: string) {
+    return this.devicesOf(userId).filter((d) => d.revoked_at);
+  }
+
   closeScreens() {
     this.editing.set(null);
     this.removing.set(null);
@@ -319,7 +340,7 @@ export class SetupPage {
   deviceLine(d: AdminDevice): string {
     const parts = [d.code, deviceKind(d.name)];
     if (d.created_at) parts.push(this.i18n.t('setup.added_on', { date: shortDate(d.created_at) }));
-    if (d.revoked_at) parts.push(this.i18n.t('setup.removed'));
+    if (d.revoked_at) parts.push(this.i18n.t('setup.removed', { date: shortDate(d.revoked_at) }));
     else if (d.last_seen_at) parts.push(this.i18n.t('setup.last_used', { date: shortDate(d.last_seen_at) }));
     return parts.join(' · ');
   }
