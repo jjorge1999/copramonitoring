@@ -1024,15 +1024,25 @@ td[class*='tone-'] {
 .rows li:last-child {
   border-bottom: 0;
 }
-/* On a computer a long list reads in two columns instead of one thin stretched one. */
-@media (min-width: 1100px) {
-  .page.wide .rows {
+/* On an iPad or a computer a list stays one entry per line, top to bottom, like
+   a ledger: what it was and its amount on the left, any button on the right of
+   the same line instead of a wide button under it. */
+@media (min-width: 760px) {
+  .rows li {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: var(--s6);
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--s4);
+    row-gap: var(--s1);
+    align-items: center;
   }
-  .page.wide .rows li:nth-last-child(2):nth-child(odd) {
-    border-bottom: 0;
+  .rows li > * {
+    grid-column: 1;
+  }
+  .rows li > .btn.small {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    width: auto;
+    min-width: 7rem;
   }
 }
 .rows li.voided,
@@ -1294,6 +1304,11 @@ table.sum th[scope='row'] {
 }
 table.sum td:nth-child(2) {
   font-weight: 700;
+}
+@media (min-width: 1000px) {
+  table.sum {
+    max-width: 52rem;
+  }
 }
 table.sum .fit {
   display: block;
