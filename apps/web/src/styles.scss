@@ -405,6 +405,14 @@ a {
   white-space: nowrap;
   cursor: pointer;
 }
+/* On a computer the side menu and the trail above the title get you anywhere,
+   and the browser has its own Back, so the page-level Back pill goes. The Back
+   inside a form (one question back) stays. */
+@media (min-width: 1000px) {
+  .with-rail a.top-back {
+    display: none;
+  }
+}
 .top-back-arrow {
   font-size: 1.7rem;
   line-height: 0.8;
