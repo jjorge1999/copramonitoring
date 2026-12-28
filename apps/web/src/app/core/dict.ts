@@ -363,6 +363,7 @@ export const DICT = {
   'checks.title': ['Do the numbers add up?', 'Tama ba ang mga numero?', 'Sakto ba ang mga numero?'],
   'checks.records': ['{n} record(s) involved', '{n} talaan ang sangkot', '{n} ka talaan ang apil'],
   'checks.refused': ['Entries not accepted', 'Mga entry na hindi tinanggap', 'Mga entry nga wala gidawat'],
+  'checks.redo': ['If it really happened, enter it again, then tap OK here.', 'Kung talagang nangyari, ilagay ulit, tapos pindutin ang OK dito.', 'Kung tinuod nga nahitabo, isulat pag-usab, dayon pinduta ang OK diri.'],
   'checks.explain': [
     'Every total is worked out from the entries. These checks run on every phone, every time the books change.',
     'Ang bawat total ay kinuwenta mula sa mga entry. Tumatakbo ang mga check na ito tuwing may pagbabago.',
@@ -532,6 +533,8 @@ export const DICT = {
   'signout.yes': ['Sign out', 'Mag-sign out', 'Mag-sign out'],
   'sign.handed_by': ['Approved by {owner} on {approved}. Handed over by {manager}.', 'Inaprubahan ni {owner} noong {approved}. Iniabot ni {manager}.', 'Giaprobahan ni {owner} niadtong {approved}. Gihatag ni {manager}.'],
   'home.to_hand_over': ['Get {name}\u2019s signature and give {amount}', 'Kunin ang pirma ni {name} at ibigay ang {amount}', 'Kuhaa ang pirma ni {name} ug ihatag ang {amount}'],
+  'appr.decline_q': ['Decline this request? It can’t be undone; the manager would need to ask again.', 'Tanggihan ang request na ito? Hindi na ito maibabalik; kailangang humiling ulit ang manager.', 'Ayaw ni nga request? Dili na kini mabalik; kinahanglan mohangyo pag-usab ang manager.'],
+  'appr.decline_yes': ['Yes, decline', 'Oo, tanggihan', 'Oo, ayaw'],
   'appr.interest_q': ['Interest on this advance?', 'May interes ba ang bale?', 'Naa bay interes ang bale?'],
   'appr.approve_with': ['Approve', 'Aprubahan', 'Aprobahi'],
   'appr.manager_note': [

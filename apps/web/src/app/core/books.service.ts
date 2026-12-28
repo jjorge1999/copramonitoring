@@ -10,6 +10,8 @@ export interface Problem {
 }
 
 const SYNC_EVERY_MS = 30_000;
+/** The same entry again this soon is a double tap, not a second entry. */
+const DOUBLE_TAP_MS = 3_000;
 
 /**
  * The books on this phone.
@@ -43,6 +45,9 @@ export class BooksService {
   });
 
   private timer: ReturnType<typeof setInterval> | null = null;
+  /** Set when an entry is made while a sync is running, so it is sent right after, not 30 seconds later. */
+  private syncAgain = false;
+  private lastSubmit: { key: string; at: number; id: string } | null = null;
 
   async init(): Promise<void> {
     this.serverState.set((await kv.get<State>('state')) ?? emptyState());
@@ -68,9 +73,15 @@ export class BooksService {
   async submit(type: CommandType, payload: Record<string, unknown>): Promise<{ ok: true; id: string } | { ok: false; error: ErrorCode | string }> {
     const me = this.session.me();
     if (!me) return { ok: false, error: 'not_allowed' };
+    // A second tap on Yes before the screen moves on would record the entry twice (two cash-ins,
+    // two price changes). The same entry within a few seconds is the same tap.
+    const key = `${me.id}|${type}|${JSON.stringify(payload)}`;
+    const nowMs = Date.now();
+    if (this.lastSubmit && this.lastSubmit.key === key && nowMs - this.lastSubmit.at < DOUBLE_TAP_MS) return { ok: true, id: this.lastSubmit.id };
     const cmd: CommandEnvelope = { id: crypto.randomUUID(), type, at: new Date().toISOString(), payload };
     const check = applyCommand(this.state(), cmd, { userId: me.id, role: me.role, deviceCode: me.deviceCode }, null);
     if (!check.ok) return { ok: false, error: check.error };
+    this.lastSubmit = { key, at: nowMs, id: cmd.id };
     const next = [...this.outbox(), cmd];
     this.outbox.set(next);
     await kv.set('outbox', next);
@@ -93,7 +104,12 @@ export class BooksService {
   }
 
   async sync(): Promise<void> {
-    if (this.syncing() || !this.session.token()) return;
+    if (!this.session.token()) return;
+    if (this.syncing()) {
+      this.syncAgain = true;
+      return;
+    }
+    this.syncAgain = false;
     this.syncing.set(true);
     try {
       // Send the outbox, oldest first, in small batches.
@@ -140,5 +156,7 @@ export class BooksService {
     } finally {
       this.syncing.set(false);
     }
+    // An entry made while this sync ran goes out now, not at the next 30-second tick.
+    if (this.syncAgain && this.outbox().length && this.online()) void this.sync();
   }
 }

@@ -33,9 +33,16 @@ import { NumberInput, TopBar, errorKey } from '../ui/ui';
               <button type="button" class="btn" (click)="choosing.set(null)">{{ 'setup.cancel' | t }}</button>
               <button type="button" class="btn yes" [disabled]="!rateOk()" (click)="decide(r.id, true)">{{ 'appr.approve_with' | t }}</button>
             </div>
+          } @else if (declining() === r.id) {
+            <!-- A decline can't be undone, so it is asked once more. -->
+            <p class="warn">{{ 'appr.decline_q' | t }}</p>
+            <div class="yes-no">
+              <button type="button" class="btn" (click)="declining.set(null)">{{ 'setup.cancel' | t }}</button>
+              <button type="button" class="btn no" (click)="decide(r.id, false)">{{ 'appr.decline_yes' | t }}</button>
+            </div>
           } @else {
             <div class="yes-no">
-              <button type="button" class="btn no" (click)="decide(r.id, false)">{{ 'appr.decline' | t }}</button>
+              <button type="button" class="btn no" (click)="declining.set(r.id); choosing.set(null)">{{ 'appr.decline' | t }}</button>
               <button type="button" class="btn yes" (click)="r.advance ? startApprove(r.id) : decide(r.id, true)">{{ 'appr.approve' | t }}</button>
             </div>
           }
@@ -83,6 +90,7 @@ export class ApprovalsPage {
 
   /** Approving an advance asks the interest first, so the manager can hand it over on those terms. */
   readonly choosing = signal<string | null>(null);
+  readonly declining = signal<string | null>(null);
   readonly type = signal<'none' | 'month' | 'year'>('none');
   readonly ratePct = signal<number | null>(null);
   readonly rateBp = computed(() => (this.type() === 'none' ? 0 : Math.round((this.ratePct() ?? 0) * 100)));
@@ -98,6 +106,9 @@ export class ApprovalsPage {
     const interest = approve && this.choosing() === requestId && this.type() !== 'none' ? { interestType: this.type(), interestRateBp: this.rateBp() } : {};
     const r = await this.books.submit('decide_request', { requestId, approve, ...interest });
     this.error.set(r.ok ? '' : this.i18n.t(errorKey(r.error)));
-    if (r.ok) this.choosing.set(null);
+    if (r.ok) {
+      this.choosing.set(null);
+      this.declining.set(null);
+    }
   }
 }

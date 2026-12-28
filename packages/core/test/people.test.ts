@@ -94,6 +94,15 @@ describe('removing a worker', () => {
     expect(b.state.worker[0]).toMatchObject({ removedAt: t(1, 3), removedBy: OWNER.userId });
   });
 
+  it("lets the manager fix a removed loader's time from before the remove, not after", () => {
+    const { b } = setup();
+    const ben = addLoader(b, 'Ben');
+    b.run(OWNER, 'remove_worker', { workerId: ben }, t(1, 3)); // 11:00 Manila
+    const fix = (time: string) => b.tryRun(MANAGER, 'fix_time', { workerId: ben, type: 'in', date: '2026-12-01', time, note: 'forgot' }, t(2));
+    expect(fix('10:00').ok).toBe(true);
+    expect(fix('12:00')).toMatchObject({ ok: false, error: 'removed' });
+  });
+
   it('is not for the site tablet', () => {
     const { b } = setup();
     const ben = addLoader(b, 'Ben');

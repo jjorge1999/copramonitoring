@@ -2,6 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { setting, type SettingKey } from '@copra/core';
 import { newPinHash, pinTooEasy } from '../core/pin';
 import { BooksService } from '../core/books.service';
+import { parseNumber } from '../core/format';
 import type { Key } from '../core/dict';
 import { I18n, LANGS, TPipe } from '../core/i18n';
 import { LOCK_AFTER, SessionService, type LockAfter } from '../core/session.service';
@@ -120,11 +121,13 @@ export class SettingsPage {
   }
 
   async save(f: Field, text: string) {
-    const n = Number(text.replace(/,/g, ''));
-    if (!Number.isFinite(n) || n < 0) {
+    const n = parseNumber(text);
+    if (n == null || n < 0) {
       this.error.set(this.i18n.t('err.bad_input'));
       return;
     }
+    // Leaving the box without changing it is not a new setting.
+    if (Math.round(n * f.factor) === setting(this.state(), f.key)) return;
     const r = await this.books.submit('set_setting', { key: f.key, value: Math.round(n * f.factor) });
     this.error.set(r.ok ? '' : this.i18n.t(errorKey(r.error)));
     this.saved.set(r.ok);
@@ -143,6 +146,7 @@ export class SettingsPage {
   }
 
   async saveWeekStart(d: number) {
+    if (d === this.payWeekStart()) return;
     const r = await this.books.submit('set_setting', { key: 'pay_week_start', value: d });
     this.error.set(r.ok ? '' : this.i18n.t(errorKey(r.error)));
     this.saved.set(r.ok);

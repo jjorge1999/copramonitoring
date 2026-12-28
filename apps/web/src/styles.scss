@@ -362,6 +362,8 @@ a.btn:not(.primary):not(.small)::after {
   display: flex;
   flex-direction: column;
   gap: var(--s2);
+  /* Scrolled to the top when the keypad opens: stop below the sticky top bar. */
+  scroll-margin-top: 4.4rem;
 }
 .q-text {
   font-size: var(--t-lg);
