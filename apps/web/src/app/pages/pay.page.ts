@@ -1,24 +1,66 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { addDays, manilaDate, paySheet, payWeekOf, type PaySheetRow } from '@copra/core';
+import { addDays, live, manilaDate, paySheet, payWeekOf, suggestedExtra, type PaySheetRow, type WorkDay } from '@copra/core';
 import { BooksService } from '../core/books.service';
 import { date, kg, pesos } from '../core/format';
 import { I18n, TPipe } from '../core/i18n';
-import { ReadBack, TopBar, errorKey, type ReadLine } from '../ui/ui';
+import { NumberInput, ReadBack, TopBar, errorKey, type ReadLine } from '../ui/ui';
+import { SessionService } from '../core/session.service';
+import { rateText } from '../core/pay-text';
 
 /**
- * The weekly pay sheet. Loaders: each day they timed in on the site tablet, at
- * the daily rate they had accepted. Haulers: the week's pickups at their rate
+ * The weekly pay sheet. Loaders: each day they timed in on the site tablet,
+ * paid by the scheme they accepted (per day, with half days, per truck or per
+ * kilo loaded), plus any approved extra pay for a day. Haulers: the week's pickups at their rate
  * per kilo. Advances repaid from pay are taken off. Paying one person is one
  * tap and a plain read-back; the cash out and the advance repayment are
  * recorded with it. A week can be paid in parts: what was paid is not paid again.
  */
 @Component({
   selector: 'app-pay',
-  imports: [TPipe, TopBar, ReadBack],
+  imports: [TPipe, TopBar, ReadBack, NumberInput],
   template: `
-    <app-top [title]="'more.pay' | t" [back]="paying() ? backFn : null" />
+    <app-top [title]="'more.pay' | t" [back]="paying() || extraFor() ? backFn : null" />
     <main class="page wide">
-      @if (!paying()) {
+      @if (extraFor(); as x) {
+        @switch (extraStep()) {
+          @case ('day') {
+            <p class="q-text">{{ 'pay.extra_day_q' | t }}</p>
+            @for (d of x.days; track d.date) {
+              <button type="button" class="pick" (click)="pickExtraDay(d)">
+                <span>{{ 'pay.extra_day' | t: { date: date(d.date), pay: pesos(d.payCents) } }}</span>
+                @if (d.payType) {<small>{{ rateLine(d) }}</small>}
+              </button>
+            }
+          }
+          @case ('load') {
+            <p class="q-text">{{ 'pay.extra_load_q' | t }}</p>
+            <app-number [label]="'pay.extra_est' | t" unit="kg" [(value)]="estKg" />
+            <app-number [label]="'pay.extra_act' | t" unit="kg" [(value)]="actKg" (enter)="loadNext()" />
+            @if (suggestion()) {
+              <p class="hint">{{ 'pay.extra_suggest' | t: { amount: pesos(suggestion()) } }}</p>
+            }
+            <button type="button" class="btn primary big" [disabled]="!estKg() || !actKg()" (click)="loadNext()">{{ 'common.next' | t }}</button>
+            <button type="button" class="btn big" (click)="estKg.set(null); actKg.set(null); extraStep.set('amount')">{{ 'pay.extra_skip' | t }}</button>
+          }
+          @case ('amount') {
+            <app-number [label]="'pay.extra_amount' | t" unit="₱" [(value)]="extraPesos" (enter)="extraPesos() && extraStep.set('reason')" />
+            @if (suggestion()) {
+              <p class="hint">{{ 'pay.extra_suggest' | t: { amount: pesos(suggestion()) } }}</p>
+            }
+            <button type="button" class="btn primary big" [disabled]="!extraPesos()" (click)="extraStep.set('reason')">{{ 'common.next' | t }}</button>
+          }
+          @case ('reason') {
+            <label class="q">
+              <span class="q-text">{{ 'pay.extra_reason' | t }}</span>
+              <input class="search" [value]="reason()" (input)="reason.set($any($event.target).value)" maxlength="200" />
+            </label>
+            <button type="button" class="btn primary big" [disabled]="reason().trim().length < 3" (click)="extraStep.set('check')">{{ 'common.next' | t }}</button>
+          }
+          @case ('check') {
+            <app-readback [sentence]="extraSentence()" [lines]="extraLines()" [warnings]="session.isOwner() ? [] : [('pay.extra_needs_owner' | t)]" [error]="error()" [busy]="busy()" (yes)="saveExtra()" (no)="extraFor.set(null)" />
+          }
+        }
+      } @else if (!paying()) {
         <p class="sentence center">{{ 'pay.week' | t: { from: date(week().start), to: date(week().end) } }}</p>
         <div class="yes-no">
           <button type="button" class="btn" (click)="shift(-7)">‹ {{ 'pay.prev' | t }}</button>
@@ -32,6 +74,9 @@ import { ReadBack, TopBar, errorKey, type ReadLine } from '../ui/ui';
               <small class="hint">{{ dayList(r) }}</small>
               @if (r.noTimeOut.length) {
                 <p class="warn">{{ 'pay.no_out' | t: { dates: datesText(r.noTimeOut) } }}</p>
+              }
+              @for (pe of pendingExtras(r.worker.id); track pe.id) {
+                <p class="warn">{{ 'pay.extra_pending' | t: { amount: pesos(pe.amountCents), date: date(pe.date) } }}</p>
               }
             } @else {
               <p>{{ 'pay.haul_line' | t: { kg: kg(r.hauledG), n: r.pickups, amount: pesos(r.earnedCents) } }}</p>
@@ -47,6 +92,11 @@ import { ReadBack, TopBar, errorKey, type ReadLine } from '../ui/ui';
               <button type="button" class="btn primary big" (click)="startPay(r)">{{ 'pay.pay_btn' | t: { name: r.worker.name } }}</button>
             } @else {
               <p class="saved">{{ 'pay.all_paid' | t }}</p>
+            }
+            @if (r.worker.kind === 'loader' && r.days.length && canExtra()) {
+              <div class="card-actions">
+                <button type="button" class="btn small" (click)="startExtra(r)">{{ 'pay.extra_btn' | t: { name: r.worker.name } }}</button>
+              </div>
             }
           </section>
         } @empty {
@@ -78,7 +128,89 @@ export class PayPage {
   readonly paying = signal<PaySheetRow | null>(null);
   readonly error = signal('');
   readonly busy = signal(false);
-  readonly backFn = () => this.paying.set(null);
+  readonly backFn = () => {
+    this.paying.set(null);
+    this.extraFor.set(null);
+  };
+  readonly session = inject(SessionService);
+  readonly canExtra = computed(() => this.session.isOwner() || this.session.me()?.role === 'manager');
+
+  // ---- same-day extra pay: day, load (optional), amount, reason, read-back ----
+  readonly extraFor = signal<PaySheetRow | null>(null);
+  readonly extraStep = signal<'day' | 'load' | 'amount' | 'reason' | 'check'>('day');
+  readonly extraDay = signal<WorkDay | null>(null);
+  readonly estKg = signal<number | null>(null);
+  readonly actKg = signal<number | null>(null);
+  readonly extraPesos = signal<number | null>(null);
+  readonly reason = signal('');
+  /** rate × actual ÷ estimate − rate, on the day's pay by the loader's scheme. */
+  readonly suggestion = computed(() => {
+    const d = this.extraDay();
+    return d && this.estKg() && this.actKg() ? suggestedExtra(d.basePayCents, this.estKg()!, this.actKg()!) : 0;
+  });
+
+  pendingExtras(workerId: string) {
+    const w = this.week();
+    return live(this.books.state().pay_adjustment).filter((a) => a.workerId === workerId && a.status === 'pending' && a.date >= w.start && a.date <= w.end);
+  }
+
+  rateLine(d: WorkDay): string {
+    return d.payType ? rateText(this.i18n, { payType: d.payType, rateCents: d.rateCents }) : '';
+  }
+
+  startExtra(r: PaySheetRow) {
+    this.error.set('');
+    this.extraDay.set(null);
+    this.estKg.set(null);
+    this.actKg.set(null);
+    this.extraPesos.set(null);
+    this.reason.set('');
+    this.extraStep.set(r.days.length === 1 ? 'load' : 'day');
+    if (r.days.length === 1) this.extraDay.set(r.days[0]!);
+    this.extraFor.set(r);
+  }
+
+  pickExtraDay(d: WorkDay) {
+    this.extraDay.set(d);
+    this.extraStep.set('load');
+  }
+
+  loadNext() {
+    if (!this.estKg() || !this.actKg()) return;
+    if (this.suggestion()) this.extraPesos.set(this.suggestion() / 100);
+    this.extraStep.set('amount');
+  }
+
+  readonly extraCents = computed(() => Math.round((this.extraPesos() ?? 0) * 100));
+
+  readonly extraSentence = computed(() => {
+    const r = this.extraFor();
+    const d = this.extraDay();
+    return r && d ? this.i18n.t('pay.extra_readback', { amount: pesos(this.extraCents()), name: r.worker.name, date: date(d.date) }) : '';
+  });
+
+  readonly extraLines = computed<ReadLine[]>(() => {
+    const lines: ReadLine[] = [{ label: this.i18n.t('pay.extra_l_reason'), value: this.reason().trim() }];
+    if (this.estKg() && this.actKg()) lines.push({ label: this.i18n.t('pay.extra_l_load'), value: `${kg(this.estKg()! * 1000)} → ${kg(this.actKg()! * 1000)}` });
+    return lines;
+  });
+
+  async saveExtra() {
+    const r = this.extraFor();
+    const d = this.extraDay();
+    if (!r || !d || this.busy()) return;
+    this.busy.set(true);
+    const res = await this.books.submit('pay_adjust', {
+      workerId: r.worker.id,
+      date: d.date,
+      amountCents: this.extraCents(),
+      reason: this.reason().trim(),
+      ...(this.estKg() && this.actKg() ? { estimateKg: Math.round(this.estKg()!), actualKg: Math.round(this.actKg()!) } : {}),
+    });
+    this.busy.set(false);
+    if (!res.ok) return this.error.set(this.i18n.t(errorKey(res.error)));
+    this.extraFor.set(null);
+  }
 
   readonly rows = computed(() => paySheet(this.books.state(), this.week().start, new Date().toISOString()));
   readonly totalDue = computed(() => this.rows().reduce((s, r) => s + r.netCents, 0));
@@ -88,7 +220,13 @@ export class PayPage {
   }
 
   dayList(r: PaySheetRow): string {
-    return r.days.map((d) => this.i18n.t('pay.l_day', { date: date(d.date), rate: pesos(d.rateCents) })).join(' · ');
+    return r.days
+      .map((d) =>
+        d.extraCents
+          ? this.i18n.t('pay.l_day_extra', { date: date(d.date), rate: pesos(d.basePayCents), extra: pesos(d.extraCents) })
+          : this.i18n.t('pay.l_day', { date: date(d.date), rate: pesos(d.payCents) }),
+      )
+      .join(' · ');
   }
 
   datesText(dates: string[]): string {

@@ -47,8 +47,14 @@ export function stateFor(state: State, role: Role): State {
   out.payslip = state.payslip.filter((p) => loaders.has(p.workerId));
   out.setting = state.setting;
   out.pin = state.pin;
+  // For pay by the kilo loaded and same-day extra pay on My record: only the weight of each truck, nothing about money.
+  out.pay_adjustment = state.pay_adjustment.filter((a) => loaders.has(a.workerId));
+  out.delivery = state.delivery.map((d) => ({ ...emptyDelivery, id: d.id, loadedG: d.loadedG, targetKg: d.targetKg, voidedAt: d.voidedAt }));
   return out;
 }
+
+/** A delivery with every field blank, so the tablet's copy carries only what loader pay needs. */
+const emptyDelivery = Object.fromEntries(COLUMNS.delivery.map((c) => [c, null])) as unknown as State['delivery'][number];
 
 function value(v: unknown): string | number | null {
   if (v === undefined || v === null) return null;

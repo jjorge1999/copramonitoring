@@ -1,6 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { BooksService } from '../core/books.service';
+import { rateText } from '../core/pay-text';
 import { date, perKg, pesos } from '../core/format';
 import { I18n, TPipe } from '../core/i18n';
 import { nameOf } from '../core/names';
@@ -80,8 +81,12 @@ export class ApprovalsPage {
           const a = s.advance.find((x) => x.id === r.refId);
           return { id: r.id, advance: true, text: this.i18n.t('appr.advance', { by, name: nameOf(s, a?.partyId), amount: pesos(a?.amountCents ?? 0), due: a ? date(a.dueDate) : '' }) };
         }
+        if (r.type === 'pay_adjust') {
+          const a = s.pay_adjustment.find((x) => x.id === r.refId);
+          return { id: r.id, text: this.i18n.t('appr.extra', { by, amount: pesos(a?.amountCents ?? 0), name: nameOf(s, a?.workerId), date: a ? date(a.date) : '', reason: a?.reason ?? '' }) };
+        }
         const rate = s.worker_rate.find((x) => x.id === r.refId);
-        const value = rate ? (rate.payType === 'per_kg' ? perKg(rate.rateCents) : `${pesos(rate.rateCents)}/${this.i18n.t('workers.day')}`) : '';
+        const value = rate ? rateText(this.i18n, rate) : '';
         return { id: r.id, text: this.i18n.t('appr.rate', { by, name: nameOf(s, rate?.workerId), rate: value }) };
       });
   });

@@ -12,9 +12,9 @@ import { manilaDate } from './time';
 import { live, type DryingBatch, type Purchase, type State, type StockCount } from './types';
 
 /**
- * Loader pay per delivery. Each loader's day pay (the rate they had accepted)
- * is shared equally across the trucks they marked as loaded that day on the
- * site tablet. Days with no truck marked stay as general labor.
+ * Loader pay per delivery. Each loader's pay for a day (by their scheme, with
+ * any approved extra) is shared equally across the trucks they marked as
+ * loaded that day on the site tablet. Days with no truck marked stay as general labor.
  */
 export function deliveryLoaderPay(state: State): Map<string, number> {
   const jobs = new Map(live(state.loading_job).filter((j) => j.deliveryId).map((j) => [j.id, j]));
@@ -36,10 +36,10 @@ export function deliveryLoaderPay(state: State): Map<string, number> {
     const dates = [...byDate.keys()].sort();
     for (const day of workDays(state, w.id, dates[0]!, dates[dates.length - 1]!)) {
       const trucks = [...(byDate.get(day.date) ?? [])].sort();
-      if (!trucks.length || !day.rateCents) continue;
+      if (!trucks.length || !day.payCents) continue;
       // Split to the centavo; the first trucks take the leftover centavos.
-      const share = Math.floor(day.rateCents / trucks.length);
-      let left = day.rateCents - share * trucks.length;
+      const share = Math.floor(day.payCents / trucks.length);
+      let left = day.payCents - share * trucks.length;
       for (const id of trucks) {
         const extra = left > 0 ? 1 : 0;
         left -= extra;
