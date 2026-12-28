@@ -7,7 +7,8 @@ The newest changes first, in plain words.
 - **Even dashboard.** The cards are all the same size, and big amounts like ₱130,000.00 stay on one line. When millions come in, the cards line up one under another so every number stays easy to read.
 - **Feels like an app.** Tapping twice or pinching no longer zooms in, and pulling down no longer reloads the page. Scrolling works as before.
 - **What's new.** This list is now in the app: More, then What's new.
-- **iPad and computer.** The dashboard and lists use the wider screen. Phones stay the same.
+- **iPad and computer.** With the iPad on its side, or on a computer, a menu runs down the left and the screen is used from edge to edge: the four big numbers in one row, then this week and the latest buying. Held upright, the iPad uses its whole width too. Phones stay the same.
+- **Safer.** The setup screen now stops anyone who keeps guessing its key, and the site tells browsers to run only Copra's own code.
 - **Install the app.** In More, tap **Install the app** (Android), or follow the steps for iPhone and iPad: Share, then Add to Home Screen. On iPhone, the home-screen app asks for a new setup code once; ask Jomz for one.
 - **A welcome page.** Someone who opens the site without a set-up phone first sees what Copra is and how to start.
 
