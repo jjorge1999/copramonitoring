@@ -6,6 +6,7 @@ import type { Key } from '../core/dict';
 import { dateTime, kg, perKg, pesos } from '../core/format';
 import { I18n, TPipe } from '../core/i18n';
 import { SessionService } from '../core/session.service';
+import { nameOf } from '../core/names';
 import { TONE_MARK, signTone, type Tone } from '../ui/ui';
 
 interface Tile {
@@ -56,6 +57,9 @@ const ALERT_LINK: Record<AlertKind, string> = {
         }
       </section>
 
+      @for (h of toHandOver(); track h.id) {
+        <a class="alert" [routerLink]="['/advance', h.id, 'sign']">{{ h.text }}</a>
+      }
       @for (a of alertList(); track a.kind) {
         <a class="alert" [routerLink]="a.link">{{ a.text }}</a>
       }
@@ -110,6 +114,15 @@ export class HomePage {
       { label: 'home.bought_today', value: kg(boughtToday), link: '/list/purchases' },
       { label: 'home.price', value: price ? perKg(price.centsPerKg) : '—', link: '/price' },
     ];
+  });
+
+  /** For the manager: approved advances to hand over, each taking the borrower's signature on this phone. */
+  readonly toHandOver = computed(() => {
+    if (this.session.me()?.role !== 'manager') return [];
+    const s = this.books.state();
+    return s.advance
+      .filter((a) => a.status === 'approved' && !a.voidedAt)
+      .map((a) => ({ id: a.id, text: this.i18n.t('home.to_hand_over', { name: nameOf(s, a.partyId), amount: pesos(a.amountCents) }) }));
   });
 
   readonly alertList = computed(() => {

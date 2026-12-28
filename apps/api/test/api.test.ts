@@ -305,6 +305,22 @@ describe('entries from the app', () => {
     expect(audit.map((a) => a.table_name)).toEqual(expect.arrayContaining(['request', 'advance', 'delivery']));
   });
 
+  it("lets the manager take the farmer's signature after an owner approves, and seals it", async () => {
+    const nanay = await person('Nanay', 'owner');
+    const mgr = await person('Manager', 'manager');
+    const farmer = cmd('add_farmer', { name: 'Pedro Santos' });
+    await call('POST', '/api/commands', { token: nanay.token, body: { commands: [cmd('cash_in', { category: 'capital_in', amountCents: 10_000_00 }), farmer, cmd('cash_out', { category: 'give_cash', amountCents: 5_000_00, toHolder: mgr.id })] } });
+    const adv = cmd('advance_create', { partyType: 'farmer', partyId: farmer.id, amountCents: 1_000_00, dueDate: '2099-01-31', repayment: 'sales' });
+    await call('POST', '/api/commands', { token: mgr.token, body: { commands: [adv] } });
+    const s1 = (await call('GET', '/api/state', { token: nanay.token })).data.state;
+    await call('POST', '/api/commands', { token: nanay.token, body: { commands: [cmd('decide_request', { requestId: s1.request[0].id, approve: true })] } });
+    const r = await call('POST', '/api/commands', { token: mgr.token, body: { commands: [cmd('advance_sign', { advanceId: adv.id, termsText: 'Pedro Santos borrows ₱1,000.00. Handed over by Manager.', borrowerSignature: SIG })] } });
+    expect(r.data.results[0]).toMatchObject({ ok: true });
+    const a = (await call('GET', '/api/state', { token: nanay.token })).data.state.advance[0];
+    expect(a).toMatchObject({ status: 'active', givenBy: mgr.id, ownerSignature: null, decidedBy: nanay.id });
+    expect(a.docHash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
   it("saves a pickup at the farmer's own price and remembers it", async () => {
     const mgr = await person('Manager', 'manager');
     const farmer = cmd('add_farmer', { name: 'Pedro Santos' });

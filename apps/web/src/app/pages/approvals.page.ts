@@ -4,22 +4,41 @@ import { BooksService } from '../core/books.service';
 import { date, perKg, pesos } from '../core/format';
 import { I18n, TPipe } from '../core/i18n';
 import { nameOf } from '../core/names';
-import { TopBar, errorKey } from '../ui/ui';
+import { NumberInput, TopBar, errorKey } from '../ui/ui';
 
 /** Requests from the manager: one plain sentence each, Approve or Decline. */
 @Component({
   selector: 'app-approvals',
-  imports: [TPipe, TopBar, RouterLink],
+  imports: [TPipe, TopBar, RouterLink, NumberInput],
   template: `
     <app-top [title]="'appr.title' | t" />
     <main class="page">
       @for (r of pending(); track r.id) {
         <section class="card">
           <p class="sentence">{{ r.text }}</p>
-          <div class="yes-no">
-            <button type="button" class="btn no" (click)="decide(r.id, false)">{{ 'appr.decline' | t }}</button>
-            <button type="button" class="btn yes" (click)="decide(r.id, true)">{{ 'appr.approve' | t }}</button>
-          </div>
+          @if (choosing() === r.id) {
+            <div class="q">
+              <span class="q-text">{{ 'appr.interest_q' | t }}</span>
+              <div class="pick-list">
+                <button type="button" class="pick" [class.on]="type() === 'none'" (click)="type.set('none')">{{ 'sign.interest_none' | t }}</button>
+                <button type="button" class="pick" [class.on]="type() === 'month'" (click)="type.set('month')">{{ 'sign.interest_month' | t }}</button>
+                <button type="button" class="pick" [class.on]="type() === 'year'" (click)="type.set('year')">{{ 'sign.interest_year' | t }}</button>
+              </div>
+            </div>
+            @if (type() !== 'none') {
+              <app-number [label]="(type() === 'month' ? 'sign.rate_q_month' : 'sign.rate_q_year') | t" unit="%" [(value)]="ratePct" />
+            }
+            <p class="hint">{{ 'appr.manager_note' | t }}</p>
+            <div class="yes-no">
+              <button type="button" class="btn" (click)="choosing.set(null)">{{ 'setup.cancel' | t }}</button>
+              <button type="button" class="btn yes" [disabled]="!rateOk()" (click)="decide(r.id, true)">{{ 'appr.approve_with' | t }}</button>
+            </div>
+          } @else {
+            <div class="yes-no">
+              <button type="button" class="btn no" (click)="decide(r.id, false)">{{ 'appr.decline' | t }}</button>
+              <button type="button" class="btn yes" (click)="r.advance ? startApprove(r.id) : decide(r.id, true)">{{ 'appr.approve' | t }}</button>
+            </div>
+          }
         </section>
       } @empty {
         <p>{{ 'appr.none' | t }}</p>
@@ -52,7 +71,7 @@ export class ApprovalsPage {
         if (r.type === 'buy_price') return { id: r.id, text: this.i18n.t('appr.price', { by, price: perKg(r.centsPerKg ?? 0) }) };
         if (r.type === 'advance') {
           const a = s.advance.find((x) => x.id === r.refId);
-          return { id: r.id, text: this.i18n.t('appr.advance', { by, name: nameOf(s, a?.partyId), amount: pesos(a?.amountCents ?? 0), due: a ? date(a.dueDate) : '' }) };
+          return { id: r.id, advance: true, text: this.i18n.t('appr.advance', { by, name: nameOf(s, a?.partyId), amount: pesos(a?.amountCents ?? 0), due: a ? date(a.dueDate) : '' }) };
         }
         const rate = s.worker_rate.find((x) => x.id === r.refId);
         const value = rate ? (rate.payType === 'per_kg' ? perKg(rate.rateCents) : `${pesos(rate.rateCents)}/${this.i18n.t('workers.day')}`) : '';
@@ -62,8 +81,23 @@ export class ApprovalsPage {
 
   readonly toSign = computed(() => this.books.state().advance.filter((a) => a.status === 'approved' && !a.voidedAt));
 
+  /** Approving an advance asks the interest first, so the manager can hand it over on those terms. */
+  readonly choosing = signal<string | null>(null);
+  readonly type = signal<'none' | 'month' | 'year'>('none');
+  readonly ratePct = signal<number | null>(null);
+  readonly rateBp = computed(() => (this.type() === 'none' ? 0 : Math.round((this.ratePct() ?? 0) * 100)));
+  readonly rateOk = computed(() => this.type() === 'none' || (this.rateBp() > 0 && this.rateBp() <= (this.type() === 'month' ? 1000 : 12000)));
+
+  startApprove(requestId: string) {
+    this.type.set('none');
+    this.ratePct.set(null);
+    this.choosing.set(requestId);
+  }
+
   async decide(requestId: string, approve: boolean) {
-    const r = await this.books.submit('decide_request', { requestId, approve });
+    const interest = approve && this.choosing() === requestId && this.type() !== 'none' ? { interestType: this.type(), interestRateBp: this.rateBp() } : {};
+    const r = await this.books.submit('decide_request', { requestId, approve, ...interest });
     this.error.set(r.ok ? '' : this.i18n.t(errorKey(r.error)));
+    if (r.ok) this.choosing.set(null);
   }
 }
