@@ -36,7 +36,7 @@ const ALERT_LINK: Record<AlertKind, string> = {
   selector: 'app-home',
   imports: [TPipe, RouterLink, FitText],
   template: `
-    <main class="page home">
+    <main class="page home wide">
       <p class="who">
         {{ session.me()?.name }} ·
         @if (books.outbox().length) {

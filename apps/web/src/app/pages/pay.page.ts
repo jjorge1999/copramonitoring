@@ -17,7 +17,7 @@ import { ReadBack, TopBar, errorKey, type ReadLine } from '../ui/ui';
   imports: [TPipe, TopBar, ReadBack],
   template: `
     <app-top [title]="'more.pay' | t" [back]="paying() ? backFn : null" />
-    <main class="page">
+    <main class="page wide">
       @if (!paying()) {
         <p class="sentence center">{{ 'pay.week' | t: { from: date(week().start), to: date(week().end) } }}</p>
         <div class="yes-no">

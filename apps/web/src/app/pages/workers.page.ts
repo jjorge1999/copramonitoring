@@ -22,7 +22,7 @@ type Mode = 'list' | 'add' | 'accept' | 'rate' | 'remove';
   imports: [TPipe, TopBar, NumberInput, ReadBack, SignaturePad, RouterLink],
   template: `
     <app-top [title]="'more.workers' | t" [back]="mode() === 'list' ? null : backFn" />
-    <main class="page">
+    <main class="page wide">
       @switch (mode()) {
         @case ('list') {
           @for (row of rows(); track row.worker.id) {
