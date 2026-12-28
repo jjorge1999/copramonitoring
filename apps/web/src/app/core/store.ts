@@ -1,3 +1,5 @@
+import { InjectionToken } from '@angular/core';
+
 /**
  * A tiny key-value store on IndexedDB. Everything the phone needs to keep
  * working without signal lives here: the device token, the last copy of the
@@ -42,3 +44,6 @@ export const kv = {
     await tx('readwrite', (s) => s.delete(key));
   },
 };
+
+/** The same store, for screens that take it by injection (tests give an in-memory one). */
+export const DEVICE_KV = new InjectionToken<typeof kv>('device key-value store', { providedIn: 'root', factory: () => kv });

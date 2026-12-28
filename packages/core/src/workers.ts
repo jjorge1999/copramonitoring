@@ -1,4 +1,5 @@
 import { advanceBalances } from './advances';
+import { loaderEarned } from './loaders';
 import { live, type State, type Worker, type WorkerRate } from './types';
 
 /** The worker's accepted rate in effect at `at` (or now). A rate counts from when it was accepted. */
@@ -29,11 +30,11 @@ export interface WorkerPaySummary {
   rate: WorkerRate | null;
   /** Kilos hauled (haulers). */
   hauledG: number;
-  /** Pay earned from hauling (haulers). Daily pay is counted when paid, until the site tablet (phase 2). */
+  /** Pay earned: hauling pay (haulers) or days logged on the site tablet × the accepted daily rate (loaders). */
   earnedCents: number;
-  /** Cash paid plus advance taken off pay. */
+  /** Cash paid plus advance taken off pay, on payslips and earlier payments. */
   paidCents: number;
-  /** Still owed to the worker (haulers). */
+  /** Still owed to the worker. */
   dueCents: number;
   /** What the worker still owes on advances repaid from pay. */
   advanceOwedCents: number;
@@ -59,6 +60,8 @@ export function workerPay(state: State, nowIso: string): WorkerPaySummary[] {
     const w = r.moneyEntryId ? payEntryWorker.get(r.moneyEntryId) : undefined;
     if (w) paid.set(w, (paid.get(w) ?? 0) + r.amountCents);
   }
+  // Payslips: gross is the cash handed over plus the advance taken off.
+  for (const p of live(state.payslip)) paid.set(p.workerId, (paid.get(p.workerId) ?? 0) + p.grossCents);
   const owed = new Map<string, number>();
   for (const b of advanceBalances(state, nowIso)) {
     if (b.advance.partyType !== 'worker' || b.balanceCents <= 0) continue;
@@ -67,13 +70,14 @@ export function workerPay(state: State, nowIso: string): WorkerPaySummary[] {
   return state.worker.map((worker) => {
     const h = hauled.get(worker.id) ?? { g: 0, cents: 0 };
     const paidCents = paid.get(worker.id) ?? 0;
+    const earnedCents = worker.kind === 'hauler' ? h.cents : loaderEarned(state, worker.id);
     return {
       worker,
       rate: acceptedRateAt(state, worker.id, nowIso),
       hauledG: h.g,
-      earnedCents: h.cents,
+      earnedCents,
       paidCents,
-      dueCents: worker.kind === 'hauler' ? h.cents - paidCents : 0,
+      dueCents: earnedCents - paidCents,
       advanceOwedCents: owed.get(worker.id) ?? 0,
     };
   });

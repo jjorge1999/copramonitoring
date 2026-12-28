@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { COLUMNS, runChecks, toSnake, type State, type TableName } from '@copra/core';
 import worker, { type Env } from '../src/index.ts';
 import { D1Shim } from './d1-shim.ts';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 const ADMIN_KEY = 'test-admin-key-0123456789';
 const SIG = 'data:image/png;base64,' + 'A'.repeat(200);
@@ -20,7 +23,7 @@ async function call(method: string, path: string, opts: { body?: unknown; token?
   return { status: res.status, data: (await res.json()) as any };
 }
 
-async function person(name: string, role: 'owner' | 'manager') {
+async function person(name: string, role: 'owner' | 'manager' | 'site') {
   const u = await call('POST', '/api/admin/users', { admin: true, body: { name, role } });
   const c = await call('POST', '/api/admin/enroll-codes', { admin: true, body: { userId: u.data.id } });
   const e = await call('POST', '/api/enroll', { body: { code: c.data.code, deviceName: `${name}'s phone` } });
@@ -45,6 +48,28 @@ describe('migration', () => {
       const info = db.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
       expect(info.map((c) => c.name).sort(), table).toEqual(cols.map(toSnake).sort());
     }
+  });
+});
+
+describe('phase 2 migration', () => {
+  it('lets the site tablet be a user, keeping existing people and phones', () => {
+    const raw = new DatabaseSync(':memory:');
+    raw.exec('PRAGMA foreign_keys = ON');
+    const dir = join(import.meta.dirname, '..', 'migrations');
+    const files = readdirSync(dir).filter((f) => f.endsWith('.sql')).sort();
+    for (const f of files.filter((f) => f < '0003')) raw.exec(readFileSync(join(dir, f), 'utf8'));
+    raw.exec("INSERT INTO app_user (id, name, role, created_at) VALUES ('u1', 'Nanay', 'owner', '2026-12-01')");
+    raw.exec("INSERT INTO device (id, user_id, code, token_hash, created_at) VALUES ('d1', 'u1', 'D1', 'h', '2026-12-01')");
+    raw.exec("INSERT INTO farmer (id, name, created_by, created_at) VALUES ('f1', 'Pedro', 'u1', '2026-12-01')");
+    raw.exec("INSERT INTO advance (id, party_type, party_id, amount_cents, due_date, repayment, status, requested_by, requested_at, created_at) VALUES ('a1', 'farmer', 'f1', 100, '2027-01-01', 'cash', 'active', 'u1', '2026-12-01', '2026-12-01')");
+    // D1 runs each migration in a transaction; deferred foreign keys are checked at the end.
+    raw.exec('BEGIN');
+    for (const f of files.filter((f) => f >= '0003')) raw.exec(readFileSync(join(dir, f), 'utf8'));
+    raw.exec('COMMIT');
+    expect(raw.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    expect(raw.prepare('SELECT d.code, u.name FROM device d JOIN app_user u ON u.id = d.user_id').all()).toEqual([{ code: 'D1', name: 'Nanay' }]);
+    raw.exec("INSERT INTO app_user (id, name, role, created_at) VALUES ('u2', 'Site tablet', 'site', '2026-12-28')");
+    expect(raw.prepare("SELECT interest_type, interest_cents FROM advance WHERE id = 'a1'").get()).toEqual({ interest_type: 'none', interest_cents: 0 });
   });
 });
 
@@ -198,5 +223,73 @@ describe('entries from the app', () => {
   it('refuses requests without a token', async () => {
     expect((await call('GET', '/api/state')).status).toBe(401);
     expect((await call('POST', '/api/commands', { body: { commands: [] } })).status).toBe(401);
+  });
+});
+
+describe('phase 2: interest, the site tablet and the pay sheet', () => {
+  it('runs a loader week from the tablet to the pay sheet, with interest on the advance', async () => {
+    const nanay = await person('Nanay', 'owner');
+    const mgr = await person('Manager', 'manager');
+    const tablet = await person('Site tablet', 'site');
+    const salt = 'c2FsdHNhbHRzYWx0c2FsdA';
+    const hash = 'aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g';
+    const day = (d: number, h: number) => `2026-12-${String(d).padStart(2, '0')}T${String(h).padStart(2, '0')}:00:00.000Z`;
+
+    await call('POST', '/api/commands', {
+      token: nanay.token,
+      body: { commands: [cmd('cash_in', { category: 'capital_in', amountCents: 50_000_00 }, day(1, 0)), cmd('set_setting', { key: 'default_daily_cents', value: 500_00 }, day(1, 0))] },
+    });
+    const pinR = await call('POST', '/api/commands', { token: mgr.token, body: { commands: [cmd('set_pin', { kind: 'staff', salt, hash }, day(1, 0))] } });
+    expect(pinR.data.results[0].ok).toBe(true);
+
+    // On the tablet: the manager adds Ben, Ben picks a PIN and accepts the rate, then works two days.
+    const add = cmd('add_worker', { staffId: mgr.id, name: 'Ben', kind: 'loader' }, day(1, 1));
+    const r1 = await call('POST', '/api/commands', { token: tablet.token, body: { commands: [add, cmd('set_pin', { kind: 'loader', staffId: mgr.id, workerId: add.id, salt, hash }, day(1, 1))] } });
+    expect(r1.data.results.map((r: any) => r.ok)).toEqual([true, true]);
+    const t1 = (await call('GET', '/api/state', { token: tablet.token })).data;
+    expect(t1.me.role).toBe('site');
+    const rate = t1.state.worker_rate.find((r: any) => r.workerId === add.id);
+    const r2 = await call('POST', '/api/commands', {
+      token: tablet.token,
+      body: {
+        commands: [
+          cmd('accept_rate', { rateId: rate.id, signature: SIG }, day(1, 1)),
+          cmd('time_log', { workerId: add.id, type: 'in' }, day(1, 2)),
+          cmd('time_log', { workerId: add.id, type: 'out' }, day(1, 9)),
+          cmd('time_log', { workerId: add.id, type: 'in' }, day(2, 0)),
+          cmd('time_log', { workerId: add.id, type: 'out' }, day(2, 9)),
+          cmd('cash_in', { category: 'capital_in', amountCents: 1 }, day(2, 9)),
+        ],
+      },
+    });
+    expect(r2.data.results.map((r: any) => r.error ?? 'ok')).toEqual(['ok', 'ok', 'ok', 'ok', 'ok', 'not_allowed']);
+
+    // The tablet sees only loader things; phones never see PIN hashes.
+    const t2 = (await call('GET', '/api/state', { token: tablet.token })).data.state as State;
+    expect(t2.money_entry).toEqual([]);
+    expect(t2.purchase).toEqual([]);
+    expect(t2.time_log).toHaveLength(4);
+    expect(t2.pin.map((p) => p.hash)).toEqual([hash, hash]);
+    const o1 = (await call('GET', '/api/state', { token: nanay.token })).data.state as State;
+    expect(o1.pin).toEqual([expect.objectContaining({ id: mgr.id, kind: 'staff', salt: '', hash: '' })]);
+
+    // Ben's ₱300 advance at 3% a month to Dec 31 (30 days): ₱309, taken off his pay.
+    const adv = cmd('advance_create', { partyType: 'worker', partyId: add.id, amountCents: 300_00, dueDate: '2026-12-31', repayment: 'pay' }, day(1, 3));
+    const sign = cmd('advance_sign', { advanceId: adv.id, termsText: 'Ben borrows ₱300.00. Total due ₱309.00.', borrowerSignature: SIG, ownerSignature: SIG, interestType: 'month', interestRateBp: 300 }, day(1, 3));
+    const r3 = await call('POST', '/api/commands', { token: nanay.token, body: { commands: [adv, sign] } });
+    expect(r3.data.results.map((r: any) => r.error ?? 'ok')).toEqual(['ok', 'ok']);
+
+    const pay = cmd('pay_week', { workerId: add.id, weekStart: '2026-11-30' }, day(3, 1));
+    const r4 = await call('POST', '/api/commands', { token: mgr.token, body: { commands: [pay] } });
+    expect(r4.data.results[0]).toMatchObject({ ok: true });
+    const o2 = (await call('GET', '/api/state', { token: nanay.token })).data.state as State;
+    expect(o2.payslip[0]).toMatchObject({ grossCents: 1_000_00, advanceCents: 309_00, netCents: 691_00, days: 2 });
+    const signed = o2.advance[0]!;
+    expect(signed).toMatchObject({ interestType: 'month', interestRateBp: 300, interestCents: 9_00 });
+    expect(signed.docHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(runChecks(o2, day(3, 2)).filter((c) => !c.ok && c.level === 'error')).toEqual([]);
+    // The tablet's copy of the advance has no signatures or terms.
+    const t3 = (await call('GET', '/api/state', { token: tablet.token })).data.state as State;
+    expect(t3.advance[0]).toMatchObject({ borrowerSignature: null, termsText: null, interestCents: 9_00 });
   });
 });

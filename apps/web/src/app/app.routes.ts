@@ -6,9 +6,17 @@ import { SessionService } from './core/session.service';
 const signedIn: CanActivateFn = () => {
   const s = inject(SessionService);
   const router = inject(Router);
+  if (s.device() && s.isSite()) return router.parseUrl('/tablet');
   if (!s.device() || !s.hasPin()) return router.parseUrl('/welcome');
   if (!s.unlocked()) return router.parseUrl('/lock');
   return true;
+};
+
+/** The shared site tablet: set up by Jomz, shows only the loader screens, no phone PIN. */
+const siteTablet: CanActivateFn = () => {
+  const s = inject(SessionService);
+  if (!s.device()) return inject(Router).parseUrl('/welcome');
+  return s.isSite() ? true : inject(Router).parseUrl('/');
 };
 
 const ownerOnly: CanActivateFn = () => {
@@ -20,6 +28,7 @@ export const routes: Routes = [
   { path: 'welcome', loadComponent: () => import('./pages/welcome.page').then((m) => m.WelcomePage) },
   { path: 'lock', loadComponent: () => import('./pages/lock.page').then((m) => m.LockPage) },
   { path: 'setup', loadComponent: () => import('./pages/setup.page').then((m) => m.SetupPage) },
+  { path: 'tablet', canActivate: [siteTablet], loadComponent: () => import('./pages/tablet.page').then((m) => m.TabletPage) },
   {
     path: '',
     canActivate: [signedIn],
@@ -36,6 +45,8 @@ export const routes: Routes = [
       { path: 'capital', canActivate: [ownerOnly], loadComponent: () => import('./pages/capital.page').then((m) => m.CapitalPage) },
       { path: 'count', loadComponent: () => import('./pages/count.page').then((m) => m.CountPage) },
       { path: 'workers', loadComponent: () => import('./pages/workers.page').then((m) => m.WorkersPage) },
+      { path: 'loaders', loadComponent: () => import('./pages/loaders.page').then((m) => m.LoadersPage) },
+      { path: 'pay', loadComponent: () => import('./pages/pay.page').then((m) => m.PayPage) },
       { path: 'list/:kind', loadComponent: () => import('./pages/list.page').then((m) => m.ListPage) },
       { path: 'checks', loadComponent: () => import('./pages/checks.page').then((m) => m.ChecksPage) },
       { path: 'settings', loadComponent: () => import('./pages/settings.page').then((m) => m.SettingsPage) },

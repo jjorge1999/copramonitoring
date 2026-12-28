@@ -1,4 +1,5 @@
 import { Component, computed, inject, input } from '@angular/core';
+import { advanceBalances } from '@copra/core';
 import { BooksService } from '../core/books.service';
 import { dateTime, kg, perKg, pesos, pct } from '../core/format';
 import { TPipe } from '../core/i18n';
@@ -35,6 +36,17 @@ import { TopBar } from '../ui/ui';
       }
       @if (advance(); as a) {
         <p class="terms-print">{{ a.termsText }}</p>
+        @if (balance(); as b) {
+          <h2>{{ 'receipt.statement' | t }}</h2>
+          <dl class="readback">
+            <div class="line"><dt>{{ 'receipt.l_principal' | t }}</dt><dd>{{ pesos(a.amountCents) }}</dd></div>
+            <div class="line"><dt>{{ 'receipt.l_interest' | t }}</dt><dd>{{ pesos(a.interestCents) }}</dd></div>
+            <div class="line"><dt>{{ 'receipt.l_total' | t }}</dt><dd>{{ pesos(b.totalDueCents) }}</dd></div>
+            <div class="line"><dt>{{ 'receipt.l_paid_interest' | t }}</dt><dd>{{ pesos(b.interestPaidCents) }}</dd></div>
+            <div class="line"><dt>{{ 'receipt.l_paid_principal' | t }}</dt><dd>{{ pesos(b.principalPaidCents) }}</dd></div>
+            <div class="line strong"><dt>{{ 'receipt.l_balance' | t }}</dt><dd>{{ pesos(b.balanceCents) }}</dd></div>
+          </dl>
+        }
         <div class="sigs">
           <figure>
             @if (a.borrowerSignature) {
@@ -72,6 +84,11 @@ export class ReceiptPage {
 
   readonly purchase = computed(() => (this.kind() === 'purchase' ? (this.books.state().purchase.find((p) => p.id === this.id()) ?? null) : null));
   readonly advance = computed(() => (this.kind() === 'advance' ? (this.books.state().advance.find((a) => a.id === this.id()) ?? null) : null));
+  /** Principal, interest, what was paid toward each (interest first) and what is still owed. */
+  readonly balance = computed(() => {
+    const a = this.advance();
+    return a ? (advanceBalances(this.books.state(), new Date().toISOString()).find((b) => b.advance.id === a.id) ?? null) : null;
+  });
 
   name(id: string | null) {
     return nameOf(this.books.state(), id);

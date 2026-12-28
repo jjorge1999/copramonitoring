@@ -10,7 +10,7 @@ import { NumberInput, PickList, ReadBack, TopBar, errorKey } from '../ui/ui';
 /**
  * Advance: who, how much, when it is paid back. The manager's advance goes to
  * the owners as a request; an owner's goes straight to signing.
- * No interest in phase 1.
+ * Interest, if any, is set by the owner on the signing screen.
  */
 @Component({
   selector: 'app-advance',
@@ -135,7 +135,7 @@ export class AdvancePage {
     { label: this.i18n.t('adv.l_amount'), value: pesos(this.cents()), strong: true },
     { label: this.i18n.t('adv.l_due'), value: this.dueDate() ? date(this.dueDate()) : '' },
     { label: this.i18n.t('adv.l_back'), value: this.i18n.t(this.repayment() === 'sales' ? 'adv.from_sales' : this.repayment() === 'pay' ? 'adv.from_pay' : 'adv.in_cash') },
-    { label: this.i18n.t('adv.l_interest'), value: this.i18n.t('adv.no_interest') },
+    { label: this.i18n.t('adv.l_interest'), value: this.i18n.t('adv.interest_at_sign') },
   ]);
 
   async save() {

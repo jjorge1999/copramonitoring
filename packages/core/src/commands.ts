@@ -7,7 +7,8 @@
  * Records made by a command get ids derived from the command id, so the phone
  * and the server produce the same rows and a command sent twice is harmless.
  */
-import { openAdvancesFor, splitDeduction } from './advances';
+import { interestFor, MAX_INTEREST_BP, openAdvancesFor, splitDeduction, totalDue } from './advances';
+import { addDays, paySheet, weekStartFor } from './loaders';
 import { holderBalance } from './ledger';
 import { deductionGrams, moistureDeduction } from './moisture';
 import { priceFor, sellPrice } from './prices';
@@ -18,6 +19,10 @@ import {
   live,
   type Advance,
   type AdvanceRepayment,
+  type InterestType,
+  type Payslip,
+  type TimeLog,
+  type TimeType,
   type ApprovalRequest,
   type MoneyEntry,
   type Purchase,
@@ -29,7 +34,7 @@ import {
 } from './types';
 import { setting } from './dashboard';
 import { acceptedRateAt, haulPay, openRate, workerPay } from './workers';
-import { amountFor, kgToG, pctToTenths } from './units';
+import { amountFor, formatPesos, kgToG, pctToTenths } from './units';
 
 export interface Actor {
   userId: string;
@@ -60,8 +65,19 @@ export const COMMAND_TYPES = [
   'advance_repay_cash',
   'void',
   'set_setting',
+  'time_log',
+  'loading_done',
+  'loading_job_add',
+  'fix_time',
+  'set_pin',
+  'pay_week',
 ] as const;
 export type CommandType = (typeof COMMAND_TYPES)[number];
+
+/** All the site tablet can do: loaders' taps, rate acceptance, and the manager adding a loader or setting a loader's PIN. */
+export const SITE_COMMANDS: readonly CommandType[] = ['time_log', 'loading_done', 'accept_rate', 'add_worker', 'set_pin'];
+/** Commands only the site tablet sends. */
+const TABLET_ONLY: readonly CommandType[] = ['time_log', 'loading_done'];
 
 export interface CommandEnvelope {
   /** UUID made on the device. */
@@ -88,7 +104,9 @@ export type ErrorCode =
   | 'duplicate_ticket'
   | 'too_much'
   | 'rate_not_accepted'
-  | 'clock_wrong';
+  | 'clock_wrong'
+  | 'nothing_due'
+  | 'week_paid';
 
 export type ApplyResult = { ok: true; changes: Change[] } | { ok: false; error: ErrorCode; detail?: string };
 
@@ -240,6 +258,7 @@ export function applyCommand(state: State, cmd: CommandEnvelope, actor: Actor, s
     if (!isIsoTime(cmd.at)) fail('bad_input', 'at');
     if (serverNow && Date.parse(cmd.at) > Date.parse(serverNow) + 60 * 60 * 1000) fail('clock_wrong');
     const p = cmd.payload && typeof cmd.payload === 'object' ? cmd.payload : fail('bad_input', 'payload');
+    if (actor.role === 'site' ? !SITE_COMMANDS.includes(cmd.type) : TABLET_ONLY.includes(cmd.type)) fail('not_allowed');
     return { ok: true, changes: handlers[cmd.type] ? handlers[cmd.type](state, cmd, p, actor, serverNow) : fail('bad_input', 'type') };
   } catch (e) {
     if (e instanceof Fail) return { ok: false, error: e.code, ...(e.detail ? { detail: e.detail } : {}) };
@@ -272,10 +291,13 @@ const handlers: Record<CommandType, Handler> = {
 
   add_worker(state, cmd, p, actor) {
     const kind = oneOf(p, 'kind', ['loader', 'hauler'] as const);
+    // On the site tablet, the manager or an owner adds a loader after entering their tablet PIN.
+    const by = actor.role === 'site' ? staffAt(state, p, actor) : actor;
+    if (actor.role === 'site' && kind !== 'loader') fail('not_allowed');
     const rateCents = int(p, 'rateCents', 1, kind === 'hauler' ? MAX_PRICE : 1_000_000, false);
     return [
-      { table: 'worker', op: 'insert', row: { id: cmd.id, name: text(p, 'name', 80), kind, createdBy: actor.userId, createdAt: cmd.at } },
-      ...newRate(state, cmd, actor, cmd.id, kind, rateCents),
+      { table: 'worker', op: 'insert', row: { id: cmd.id, name: text(p, 'name', 80), kind, createdBy: by.userId, createdAt: cmd.at } },
+      ...newRate(state, cmd, by, cmd.id, kind, rateCents),
     ];
   },
 
@@ -291,9 +313,10 @@ const handlers: Record<CommandType, Handler> = {
     return newRate(state, cmd, actor, worker.id, worker.kind, rateCents);
   },
 
-  accept_rate(state, cmd, p) {
+  accept_rate(state, cmd, p, actor) {
     const rate = state.worker_rate.find((r) => r.id === id(p, 'rateId')) ?? fail('not_found', 'rate');
     if (rate.status !== 'offered') fail('wrong_state');
+    if (actor.role === 'site' && rate.payType !== 'daily') fail('not_allowed');
     return [{ table: 'worker_rate', op: 'update', row: { id: rate.id, status: 'accepted', acceptedAt: cmd.at, acceptanceSignature: signature(p, 'signature') } }];
   },
 
@@ -393,6 +416,7 @@ const handlers: Record<CommandType, Handler> = {
     const buyer = state.buyer.find((b) => b.id === id(p, 'buyerId')) ?? fail('not_found', 'buyer');
     const plannedDate = text(p, 'plannedDate', 10)!;
     if (!isDateString(plannedDate)) fail('bad_input', 'plannedDate');
+    const targetKg = int(p, 'targetKg', 1, MAX_KG, false);
     return [
       {
         table: 'delivery',
@@ -402,10 +426,12 @@ const handlers: Record<CommandType, Handler> = {
           buyerId: buyer.id,
           status: 'planned',
           plannedDate,
-          targetKg: int(p, 'targetKg', 1, MAX_KG, false),
+          targetKg,
           truck: text(p, 'truck', 40, false),
         }),
       },
+      // The loaders see this truck on the site tablet, with nothing more to type.
+      loadingJobRow(cmd, actor, { date: plannedDate, description: buyer.name, deliveryId: cmd.id, targetKg, sacks: null }),
     ];
   },
 
@@ -434,6 +460,7 @@ const handlers: Record<CommandType, Handler> = {
         op: 'insert',
         row: { ...emptyDelivery(cmd, actor, serverNow, { ticketNo, buyerId: buyer.id, truck }), ...loadFields },
       });
+      changes.push(loadingJobRow(cmd, actor, { date: manilaDate(cmd.at), description: buyer.name, deliveryId: cmd.id, targetKg: null, sacks }));
     }
     if (haulingCents > 0) {
       changes.push(money(cmd, ':h', { category: 'hauling', amountCents: haulingCents, fromHolder: actor.userId, toHolder: null, linkType: 'delivery', linkId: deliveryId, note: null }, actor, serverNow));
@@ -525,19 +552,12 @@ const handlers: Record<CommandType, Handler> = {
 
   pay_worker(state, cmd, p, actor, serverNow) {
     const worker = state.worker.find((w) => w.id === id(p, 'workerId')) ?? fail('not_found', 'worker');
-    let grossCents: number;
-    let note: string | null = null;
-    if (worker.kind === 'loader') {
-      const days = num(p, 'days', 0.5, 31)!;
-      if (!Number.isInteger(days * 2)) fail('bad_input', 'days');
-      const rate = acceptedRateAt(state, worker.id, cmd.at) ?? fail('rate_not_accepted');
-      grossCents = Math.round(days * rate.rateCents);
-      note = `${days} day(s)`;
-    } else {
-      const due = workerPay(state, cmd.at).find((w) => w.worker.id === worker.id)?.dueCents ?? 0;
-      grossCents = int(p, 'grossCents', 1, MAX_CENTS)!;
-      if (grossCents > due) fail('too_much');
-    }
+    // Pay what is due so far: hauling pay, or days logged on the site tablet × the accepted rate.
+    // The weekly pay sheet (pay_week) is the usual way; this pays any amount up to what is due.
+    const due = workerPay(state, cmd.at).find((w) => w.worker.id === worker.id)?.dueCents ?? 0;
+    const grossCents = int(p, 'grossCents', 1, MAX_CENTS)!;
+    if (grossCents > due) fail('too_much');
+    const note: string | null = null;
     const open = openAdvancesFor(state, 'worker', worker.id, 'pay', cmd.at);
     const owed = open.reduce((s, b) => s + b.balanceCents, 0);
     const asked = int(p, 'advanceDeductCents', 0, MAX_CENTS, false);
@@ -649,6 +669,10 @@ const handlers: Record<CommandType, Handler> = {
       signedAt: null,
       signedDevice: null,
       docHash: null,
+      interestType: 'none',
+      interestRateBp: 0,
+      interestStart: null,
+      interestCents: 0,
       createdAt: cmd.at,
       syncedAt: serverNow,
       ...voidFields(),
@@ -676,6 +700,19 @@ const handlers: Record<CommandType, Handler> = {
     requireOwner(actor);
     const adv = state.advance.find((a) => a.id === id(p, 'advanceId') && !a.voidedAt) ?? fail('not_found', 'advance');
     if (adv.status !== 'approved') fail('wrong_state');
+    // Interest is optional and set by the owner here, before anyone signs. It must be on the signed terms.
+    const interestType: InterestType = p['interestType'] == null ? 'none' : oneOf(p, 'interestType', ['none', 'month', 'year'] as const);
+    const interestRateBp = interestType === 'none' ? 0 : int(p, 'interestRateBp', 1, MAX_INTEREST_BP[interestType])!;
+    const today = manilaDate(cmd.at);
+    let interestStart: string | null = null;
+    if (interestType !== 'none') {
+      interestStart = p['interestStart'] == null ? today : text(p, 'interestStart', 10)!;
+      if (!isDateString(interestStart) || interestStart < today || interestStart > adv.dueDate) fail('bad_input', 'interestStart');
+    }
+    const interestCents = interestStart ? interestFor(adv.amountCents, { type: interestType, rateBp: interestRateBp, start: interestStart, due: adv.dueDate }) : 0;
+    const termsText = text(p, 'termsText', 5000)!;
+    // The written terms have to show the total due, so what was signed and what is collected agree.
+    if (!termsText.includes(formatPesos(adv.amountCents + interestCents))) fail('bad_input', 'termsText');
     return [
       {
         table: 'advance',
@@ -684,7 +721,11 @@ const handlers: Record<CommandType, Handler> = {
           id: adv.id,
           status: 'active',
           givenBy: actor.userId,
-          termsText: text(p, 'termsText', 5000),
+          termsText,
+          interestType,
+          interestRateBp,
+          interestStart,
+          interestCents,
           borrowerSignature: signature(p, 'borrowerSignature'),
           ownerSignature: signature(p, 'ownerSignature'),
           signedBy: actor.userId,
@@ -708,7 +749,7 @@ const handlers: Record<CommandType, Handler> = {
     if (adv.status !== 'active') fail('wrong_state');
     const repaid = live(state.advance_repayment).filter((r) => r.advanceId === adv.id).reduce((s, r) => s + r.amountCents, 0);
     const amountCents = int(p, 'amountCents', 1, MAX_CENTS)!;
-    if (amountCents > adv.amountCents - repaid) fail('too_much');
+    if (amountCents > totalDue(adv) - repaid) fail('too_much');
     const r: AdvanceRepayment = {
       id: cmd.id + ':r0',
       advanceId: adv.id,
@@ -727,20 +768,26 @@ const handlers: Record<CommandType, Handler> = {
   },
 
   void(state, cmd, p, actor) {
-    const target = oneOf(p, 'target', ['purchase', 'delivery', 'money_entry', 'advance'] as const);
+    const target = oneOf(p, 'target', ['purchase', 'delivery', 'money_entry', 'advance', 'time_log', 'loading_job', 'payslip'] as const);
     const targetId = id(p, 'targetId')!;
     const reason = text(p, 'reason', 200)!;
     const rows = state[target] as Array<{ id: string; createdBy: string; createdAt: string; voidedAt: string | null }>;
     const row = rows.find((r) => r.id === targetId) ?? fail('not_found', target);
     if (row.voidedAt) fail('wrong_state');
     // The person who made an entry can mark it a mistake the same day; owners any time.
-    if (actor.role !== 'owner' && (row.createdBy !== actor.userId || manilaDate(row.createdAt) !== manilaDate(cmd.at))) fail('not_allowed');
+    // The manager fixes loaders' taps and loading jobs, which the tablet made.
+    const managerFix = actor.role === 'manager' && (target === 'time_log' || target === 'loading_job');
+    if (actor.role !== 'owner' && !managerFix && (row.createdBy !== actor.userId || manilaDate(row.createdAt) !== manilaDate(cmd.at))) fail('not_allowed');
+    if (target === 'time_log') {
+      const log = row as unknown as TimeLog;
+      if (dayPaid(state, log.workerId, manilaDate(log.at))) fail('week_paid');
+    }
     const v = { voidedAt: cmd.at, voidedBy: actor.userId, voidReason: reason };
     const changes: Change[] = [{ table: target, op: 'update', row: { id: targetId, ...v } }];
     const entries = live(state.money_entry);
     if (target === 'money_entry') {
       const e = row as unknown as MoneyEntry;
-      if (e.linkType && e.linkType !== 'worker') fail('wrong_state', 'linked');
+      if (e.linkType && e.linkType !== 'worker') fail('wrong_state', 'linked'); // void the purchase, delivery, advance or payslip instead
       for (const r of live(state.advance_repayment).filter((r) => r.moneyEntryId === targetId)) {
         changes.push({ table: 'advance_repayment', op: 'update', row: { id: r.id, ...v } });
       }
@@ -751,6 +798,10 @@ const handlers: Record<CommandType, Handler> = {
     }
     if (target === 'delivery') {
       for (const e of entries.filter((e) => e.linkType === 'delivery' && e.linkId === targetId)) changes.push({ table: 'money_entry', op: 'update', row: { id: e.id, ...v } });
+    }
+    if (target === 'payslip') {
+      for (const e of entries.filter((e) => e.linkType === 'payslip' && e.linkId === targetId)) changes.push({ table: 'money_entry', op: 'update', row: { id: e.id, ...v } });
+      for (const r of live(state.advance_repayment).filter((r) => r.moneyEntryId === targetId)) changes.push({ table: 'advance_repayment', op: 'update', row: { id: r.id, ...v } });
     }
     if (target === 'advance') {
       if (live(state.advance_repayment).some((r) => r.advanceId === targetId)) fail('wrong_state', 'has_repayments');
@@ -764,12 +815,167 @@ const handlers: Record<CommandType, Handler> = {
 
   set_setting(state, cmd, p, actor) {
     requireOwner(actor);
-    const key = oneOf(p, 'key', ['truckload_kg', 'target_gap_cents', 'default_haul_cents_per_kg', 'default_daily_cents'] as const satisfies readonly SettingKey[]);
-    const value = int(p, 'value', 0, MAX_CENTS)!;
+    const key = oneOf(p, 'key', ['truckload_kg', 'target_gap_cents', 'default_haul_cents_per_kg', 'default_daily_cents', 'pay_week_start'] as const satisfies readonly SettingKey[]);
+    const value = key === 'pay_week_start' ? int(p, 'value', 1, 7)! : int(p, 'value', 0, MAX_CENTS)!;
     const exists = state.setting.some((s) => s.key === key);
     return [{ table: 'setting', op: exists ? 'update' : 'insert', row: { key, value: String(value), updatedBy: actor.userId, updatedAt: cmd.at } }];
   },
+
+  // ---- site tablet and loaders --------------------------------------------
+
+  /** A loader's tap on the site tablet. The tablet checked the loader's PIN. */
+  time_log(state, cmd, p, actor, serverNow) {
+    const worker = loaderById(state, id(p, 'workerId')!);
+    const type = oneOf(p, 'type', TIME_TYPES);
+    // A day is paid at the rate accepted before time in, so the rate comes first.
+    if (type === 'in' && !acceptedRateAt(state, worker.id, cmd.at)) fail('rate_not_accepted');
+    return [timeLogRow(cmd, '', worker.id, type, cmd.at, null, null, actor, serverNow)];
+  },
+
+  /** A loader marks a loading job done on the tablet. */
+  loading_done(state, cmd, p, actor) {
+    const worker = loaderById(state, id(p, 'workerId')!);
+    const job = state.loading_job.find((j) => j.id === id(p, 'jobId') && !j.voidedAt) ?? fail('not_found', 'job');
+    if (state.loading_job_crew.some((c) => c.jobId === job.id && c.workerId === worker.id)) fail('wrong_state', 'already_done');
+    return [{ table: 'loading_job_crew', op: 'insert', row: { id: cmd.id, jobId: job.id, workerId: worker.id, doneAt: cmd.at, createdBy: actor.userId, createdAt: cmd.at } }];
+  },
+
+  /** The manager or an owner sets up loading work that is not a truck (trucks come from deliveries). */
+  loading_job_add(state, cmd, p, actor) {
+    const today = manilaDate(cmd.at);
+    const date = p['date'] == null ? today : text(p, 'date', 10)!;
+    if (!isDateString(date) || Math.abs(Date.parse(`${date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) > 7 * 86400000) fail('bad_input', 'date');
+    return [loadingJobRow(cmd, actor, { date, description: text(p, 'description', 80)!, deliveryId: null, targetKg: int(p, 'targetKg', 1, MAX_KG, false), sacks: int(p, 'sacks', 1, 10_000, false) })];
+  },
+
+  /** The manager or an owner adds a tap the loader missed, with the reason. */
+  fix_time(state, cmd, p, actor, serverNow) {
+    const worker = loaderById(state, id(p, 'workerId')!);
+    const type = oneOf(p, 'type', TIME_TYPES);
+    const date = text(p, 'date', 10)!;
+    const time = text(p, 'time', 5)!;
+    if (!isDateString(date)) fail('bad_input', 'date');
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) fail('bad_input', 'time');
+    const at = new Date(`${date}T${time}:00+08:00`).toISOString();
+    if (Date.parse(at) > Date.parse(cmd.at)) fail('bad_input', 'time');
+    if (Date.parse(cmd.at) - Date.parse(at) > 31 * 86400000) fail('bad_input', 'date');
+    if (dayPaid(state, worker.id, date)) fail('week_paid');
+    if (type === 'in' && !acceptedRateAt(state, worker.id, at)) fail('rate_not_accepted');
+    return [timeLogRow(cmd, '', worker.id, type, at, actor.userId, text(p, 'note', 200)!, actor, serverNow)];
+  },
+
+  /**
+   * A tablet PIN, sent as a PBKDF2 hash made on the device (the PIN itself never leaves it).
+   * 'staff': an owner or the manager sets their own tablet PIN on their phone.
+   * 'loader': on the tablet, with the manager there, a loader picks a new PIN (first time or after forgetting).
+   */
+  set_pin(state, cmd, p, actor) {
+    const kind = oneOf(p, 'kind', ['loader', 'staff'] as const);
+    let pinId: string;
+    let setBy: string;
+    if (kind === 'staff') {
+      if (actor.role === 'site') fail('not_allowed');
+      pinId = actor.userId;
+      setBy = actor.userId;
+    } else {
+      if (actor.role !== 'site') fail('not_allowed');
+      setBy = staffAt(state, p, actor).userId;
+      pinId = loaderById(state, id(p, 'workerId')!).id;
+    }
+    const salt = p['salt'];
+    const hash = p['hash'];
+    if (typeof salt !== 'string' || !/^[A-Za-z0-9_-]{16,64}$/.test(salt)) fail('bad_input', 'salt');
+    if (typeof hash !== 'string' || !/^[A-Za-z0-9_-]{40,64}$/.test(hash)) fail('bad_input', 'hash');
+    const exists = state.pin.some((x) => x.id === pinId);
+    return [{ table: 'pin', op: exists ? 'update' : 'insert', row: { id: pinId, kind, salt, hash, setBy, setAt: cmd.at } }];
+  },
+
+  /** Pay one worker for one week from the pay sheet: what is due, minus advances repaid from pay. */
+  pay_week(state, cmd, p, actor, serverNow) {
+    const worker = state.worker.find((w) => w.id === id(p, 'workerId')) ?? fail('not_found', 'worker');
+    const weekStart = text(p, 'weekStart', 10)!;
+    if (!isDateString(weekStart) || weekStartFor(weekStart, setting(state, 'pay_week_start') || 1) !== weekStart) fail('bad_input', 'weekStart');
+    if (weekStart > manilaDate(cmd.at)) fail('bad_input', 'weekStart');
+    const row = paySheet(state, weekStart, cmd.at).find((r) => r.worker.id === worker.id);
+    if (!row || row.dueCents <= 0) fail('nothing_due');
+    const asked = int(p, 'advanceDeductCents', 0, MAX_CENTS, false);
+    const advanceCents = Math.min(asked ?? row!.advanceDeductCents, row!.advanceDeductCents);
+    const grossCents = row!.dueCents;
+    const netCents = grossCents - advanceCents;
+    const slip: Payslip = {
+      id: cmd.id,
+      workerId: worker.id,
+      weekStart,
+      weekEnd: addDays(weekStart, 6),
+      days: row!.days.length,
+      hauledG: row!.hauledG,
+      grossCents,
+      advanceCents,
+      netCents,
+      paidBy: actor.userId,
+      createdBy: actor.userId,
+      createdAt: cmd.at,
+      syncedAt: serverNow,
+      ...voidFields(),
+    };
+    const changes: Change[] = [{ table: 'payslip', op: 'insert', row: { ...slip } }];
+    if (netCents > 0) {
+      changes.push(money(cmd, ':m', { category: 'worker_pay', amountCents: netCents, fromHolder: actor.userId, toHolder: null, linkType: 'payslip', linkId: cmd.id, note: null }, actor, serverNow));
+    }
+    const open = openAdvancesFor(state, 'worker', worker.id, 'pay', cmd.at);
+    splitDeduction(open, advanceCents).forEach((sp, i) => {
+      const r: AdvanceRepayment = {
+        id: `${cmd.id}:r${i}`,
+        advanceId: sp.advanceId,
+        amountCents: sp.amountCents,
+        purchaseId: null,
+        moneyEntryId: cmd.id,
+        date: cmd.at,
+        createdBy: actor.userId,
+        createdAt: cmd.at,
+        ...voidFields(),
+      };
+      changes.push({ table: 'advance_repayment', op: 'insert', row: { ...r } });
+    });
+    return changes;
+  },
 };
+
+const TIME_TYPES = ['in', 'lunch', 'break', 'back', 'out'] as const satisfies readonly TimeType[];
+
+function loaderById(state: State, workerId: string) {
+  return state.worker.find((w) => w.id === workerId && w.kind === 'loader') ?? fail('not_found', 'loader');
+}
+
+/**
+ * On the site tablet, the owner or manager who entered their tablet PIN.
+ * Returns them as the one acting, so their role's rules apply (a manager's
+ * unusual rate still goes to the owners).
+ */
+function staffAt(state: State, p: Record<string, unknown>, actor: Actor): Actor {
+  const staffId = id(p, 'staffId')!;
+  const u = state.app_user.find((x) => x.id === staffId && !x.disabledAt && (x.role === 'owner' || x.role === 'manager')) ?? fail('not_found', 'staff');
+  if (!state.pin.some((x) => x.id === u.id && x.kind === 'staff')) fail('not_allowed', 'no_tablet_pin');
+  return { userId: u.id, role: u.role, deviceCode: actor.deviceCode };
+}
+
+/** A loader's day counts as paid once a payslip for that week was made on or after that day. */
+export function dayPaid(state: Pick<State, 'payslip'>, workerId: string, date: string): boolean {
+  return live(state.payslip).some((s) => s.workerId === workerId && s.weekStart <= date && date <= s.weekEnd && manilaDate(s.createdAt) >= date);
+}
+
+function timeLogRow(cmd: CommandEnvelope, suffix: string, workerId: string, type: TimeType, at: string, addedBy: string | null, note: string | null, actor: Actor, serverNow: string | null): Change {
+  const row: TimeLog = { id: cmd.id + suffix, workerId, type, at, addedBy, note, createdBy: actor.userId, createdAt: cmd.at, syncedAt: serverNow, ...voidFields() };
+  return { table: 'time_log', op: 'insert', row: { ...row } };
+}
+
+function loadingJobRow(cmd: CommandEnvelope, actor: Actor, f: { date: string; description: string; deliveryId: string | null; targetKg: number | null; sacks: number | null }): Change {
+  return {
+    table: 'loading_job',
+    op: 'insert',
+    row: { id: f.deliveryId ? `${cmd.id}:job` : cmd.id, ...f, createdBy: actor.userId, createdAt: cmd.at, ...voidFields() },
+  };
+}
 
 function farmerPriceRow(cmd: CommandEnvelope, suffix: string, farmerId: string, mode: 'delivered' | 'pickup', centsPerKg: number, actor: Actor): Change {
   return {

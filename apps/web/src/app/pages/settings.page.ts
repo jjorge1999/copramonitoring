@@ -1,5 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { setting, type SettingKey } from '@copra/core';
+import { newPinHash, pinTooEasy } from '../core/pin';
 import { BooksService } from '../core/books.service';
 import type { Key } from '../core/dict';
 import { I18n, LANGS, TPipe } from '../core/i18n';
@@ -38,12 +39,33 @@ interface Field {
             </span>
           </label>
         }
+        <p class="q-text">{{ 'settings.pay_week' | t }}</p>
+        <div class="langs">
+          @for (d of weekDays; track d) {
+            <button type="button" class="chip" [class.on]="payWeekStart() === d" (click)="saveWeekStart(d)">{{ dayKey(d) | t }}</button>
+          }
+        </div>
         @if (saved()) {
           <p class="saved">{{ 'common.saved' | t }}</p>
         }
         @if (error()) {
           <p class="error">{{ error() }}</p>
         }
+      }
+
+      @if (tabletPinStep() === 'first') {
+        <app-pin-pad [label]="'settings.tablet_pin' | t" (done)="tabletFirst($event)" />
+      } @else if (tabletPinStep() === 'again') {
+        <app-pin-pad [label]="'welcome.pin_again' | t" (done)="tabletAgain($event)" />
+      } @else {
+        @if (hasTabletPin()) {
+          <p class="saved">{{ 'settings.tablet_pin_set' | t }}</p>
+        }
+        <button type="button" class="btn big" (click)="tabletPinStep.set('first')">{{ 'settings.tablet_pin' | t }}</button>
+        <p class="hint">{{ 'settings.tablet_pin_hint' | t }}</p>
+      }
+      @if (pinError()) {
+        <p class="error">{{ pinError() }}</p>
       }
 
       @if (changingPin()) {
@@ -66,6 +88,10 @@ export class SettingsPage {
   readonly saved = signal(false);
   readonly error = signal('');
   readonly changingPin = signal(false);
+  readonly tabletPinStep = signal<'none' | 'first' | 'again'>('none');
+  readonly pinError = signal('');
+  private firstTabletPin = '';
+  readonly weekDays = [1, 2, 3, 4, 5, 6, 7];
 
   readonly fields: Field[] = [
     { key: 'truckload_kg', label: 'settings.truckload', factor: 1, unit: 'kg' },
@@ -89,6 +115,44 @@ export class SettingsPage {
     }
     const r = await this.books.submit('set_setting', { key: f.key, value: Math.round(n * f.factor) });
     this.error.set(r.ok ? '' : this.i18n.t(errorKey(r.error)));
+    this.saved.set(r.ok);
+  }
+
+  readonly payWeekStart = computed(() => setting(this.state(), 'pay_week_start'));
+  readonly hasTabletPin = computed(() => this.state().pin.some((p) => p.id === this.session.me()?.id && p.kind === 'staff'));
+
+  dayKey(d: number): Key {
+    return `day.${d}` as Key;
+  }
+
+  async saveWeekStart(d: number) {
+    const r = await this.books.submit('set_setting', { key: 'pay_week_start', value: d });
+    this.error.set(r.ok ? '' : this.i18n.t(errorKey(r.error)));
+    this.saved.set(r.ok);
+  }
+
+  tabletFirst(pin: string) {
+    if (pinTooEasy(pin)) {
+      this.pinError.set(this.i18n.t('pin.too_easy'));
+      return;
+    }
+    this.pinError.set('');
+    this.firstTabletPin = pin;
+    this.tabletPinStep.set('again');
+  }
+
+  /** The tablet PIN goes to the server only as a hash; the site tablet checks it there. */
+  async tabletAgain(pin: string) {
+    if (pin !== this.firstTabletPin) {
+      this.pinError.set(this.i18n.t('welcome.pin_mismatch'));
+      this.tabletPinStep.set('first');
+      return;
+    }
+    const { salt, hash } = await newPinHash(pin);
+    const r = await this.books.submit('set_pin', { kind: 'staff', salt, hash });
+    this.firstTabletPin = '';
+    this.tabletPinStep.set('none');
+    this.pinError.set(r.ok ? '' : this.i18n.t(errorKey(r.error)));
     this.saved.set(r.ok);
   }
 

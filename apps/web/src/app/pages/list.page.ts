@@ -131,6 +131,7 @@ export class ListPage {
           { label: t('list.trucking'), value: `−${pesos(p.haulingCents)}`, strong: false },
           { label: t('list.loader_pay'), value: `−${pesos(p.loaderPayCents)}`, strong: false },
           { label: t('list.expenses'), value: `−${pesos(p.expensesCents)}`, strong: false },
+          { label: t('receipt.l_interest'), value: `+${pesos(p.interestCents)}`, strong: false },
           { label: t('home.profit'), value: pesos(p.profitCents), strong: true },
           { label: t('list.last_month'), value: pesos(last.profitCents), strong: false },
         ];
@@ -224,7 +225,7 @@ export class ListPage {
               id: a.id,
               main: nameOf(s, a.partyId),
               side: b ? pesos(b.balanceCents) : pesos(a.amountCents),
-              sub: `${pesos(a.amountCents)} · ${t('adv.l_due')}: ${date(a.dueDate)} · ${status}${a.voidReason ? ` · ${t('list.voided', { why: a.voidReason })}` : ''}`,
+              sub: `${pesos(a.amountCents)}${a.interestCents ? ` ${t('list.interest_added', { amount: pesos(a.interestCents) })}` : ''} · ${t('adv.l_due')}: ${date(a.dueDate)} · ${status}${a.voidReason ? ` · ${t('list.voided', { why: a.voidReason })}` : ''}`,
               voided: !!a.voidedAt,
               voidTarget: !repaid && this.canVoid(a.requestedBy, a.createdAt) ? 'advance' : undefined,
               link: a.status === 'active' ? ['/receipt', 'advance', a.id] : undefined,

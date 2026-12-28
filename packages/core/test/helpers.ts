@@ -3,6 +3,7 @@ import { applyChanges, applyCommand, emptyState, type Actor, type CommandEnvelop
 export const OWNER: Actor = { userId: 'u-owner', role: 'owner', deviceCode: 'A1' };
 export const OWNER2: Actor = { userId: 'u-owner2', role: 'owner', deviceCode: 'A2' };
 export const MANAGER: Actor = { userId: 'u-manager', role: 'manager', deviceCode: 'M1' };
+export const SITE: Actor = { userId: 'u-site', role: 'site', deviceCode: 'T1' };
 
 /** A tiny 1x1 PNG, long enough to pass the signature check. */
 export const SIG = 'data:image/png;base64,' + 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='.repeat(2);
@@ -13,6 +14,7 @@ export function baseState(): State {
     { id: OWNER.userId, name: 'Nanay', role: 'owner', disabledAt: null, createdAt: '2026-12-01T00:00:00Z' },
     { id: OWNER2.userId, name: 'Tatay', role: 'owner', disabledAt: null, createdAt: '2026-12-01T00:00:00Z' },
     { id: MANAGER.userId, name: 'Manager', role: 'manager', disabledAt: null, createdAt: '2026-12-01T00:00:00Z' },
+    { id: SITE.userId, name: 'Site tablet', role: 'site', disabledAt: null, createdAt: '2026-12-01T00:00:00Z' },
   ];
   return s;
 }

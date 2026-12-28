@@ -5,7 +5,8 @@
  * Nothing is deleted: wrong entries get voidedAt / voidedBy / voidReason.
  */
 
-export type Role = 'owner' | 'manager';
+/** 'site' is the shared tablet at the warehouse: it can only show the loader screens. */
+export type Role = 'owner' | 'manager' | 'site';
 
 export interface Voidable {
   voidedAt: string | null;
@@ -194,13 +195,15 @@ export interface MoneyEntry extends Voidable {
   amountCents: number;
   fromHolder: string | null;
   toHolder: string | null;
-  linkType: 'purchase' | 'delivery' | 'advance' | 'repayment' | 'worker' | null;
+  linkType: 'purchase' | 'delivery' | 'advance' | 'repayment' | 'worker' | 'payslip' | null;
   linkId: string | null;
   note: string | null;
   createdBy: string;
   createdAt: string;
   syncedAt: string | null;
 }
+
+export type InterestType = 'none' | 'month' | 'year';
 
 export type AdvanceStatus = 'requested' | 'approved' | 'declined' | 'active';
 
@@ -228,6 +231,17 @@ export interface Advance extends Voidable {
   signedDevice: string | null;
   /** SHA-256 of the signed agreement, set by the server. */
   docHash: string | null;
+  /**
+   * Interest, set by an owner when the agreement is signed. Simple interest on
+   * the amount, from interestStart to the due date: 'month' is a rate per
+   * month (30 days), 'year' a rate per year (365 days). It stops at the due date.
+   */
+  interestType: InterestType;
+  /** Basis points per month or per year (1% = 100). 0 when there is no interest. */
+  interestRateBp: number;
+  interestStart: string | null;
+  /** Interest in pesos for the whole term, worked out when signed. Total due = amountCents + interestCents. */
+  interestCents: number;
   createdAt: string;
   syncedAt: string | null;
 }
@@ -237,7 +251,7 @@ export interface AdvanceRepayment extends Voidable {
   advanceId: string;
   amountCents: number;
   purchaseId: string | null;
-  /** The worker pay entry it was taken off, or the cash entry it came in with. */
+  /** The worker pay entry or payslip it was taken off, or the cash entry it came in with. */
   moneyEntryId: string | null;
   date: string;
   createdBy: string;
@@ -277,6 +291,8 @@ export const SETTING_DEFAULTS = {
   default_haul_cents_per_kg: 20,
   /** Default loader on-call rate, centavos per day; 0 means not set yet. */
   default_daily_cents: 0,
+  /** First day of the pay week: 1 = Monday … 7 = Sunday. */
+  pay_week_start: 1,
 } as const;
 export type SettingKey = keyof typeof SETTING_DEFAULTS;
 
@@ -285,6 +301,81 @@ export interface Setting {
   value: string;
   updatedBy: string;
   updatedAt: string;
+}
+
+
+export type TimeType = 'in' | 'lunch' | 'break' | 'back' | 'out';
+
+/**
+ * One tap on the site tablet (time in, lunch, short break, back, time out).
+ * A tap the manager or an owner adds later for a missed one has addedBy and a note.
+ */
+export interface TimeLog extends Voidable {
+  id: string;
+  workerId: string;
+  type: TimeType;
+  /** When it happened: the tablet's time for a tap, or the time typed for a fix. */
+  at: string;
+  addedBy: string | null;
+  note: string | null;
+  createdBy: string;
+  createdAt: string;
+  syncedAt: string | null;
+}
+
+/** Work the loaders do: loading a truck for a delivery, or other loading the manager sets up. */
+export interface LoadingJob extends Voidable {
+  id: string;
+  /** Day of the work, YYYY-MM-DD (Manila). */
+  date: string;
+  /** Buyer's name for a truck, or what to load. */
+  description: string;
+  deliveryId: string | null;
+  targetKg: number | null;
+  sacks: number | null;
+  createdBy: string;
+  createdAt: string;
+}
+
+/** A loader who marked a loading job done on the tablet. */
+export interface LoadingCrew {
+  id: string;
+  jobId: string;
+  workerId: string;
+  doneAt: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+/** One week's pay to a worker, worked out from the tablet's logs (loaders) or the pickups hauled (haulers). */
+export interface Payslip extends Voidable {
+  id: string;
+  workerId: string;
+  weekStart: string;
+  weekEnd: string;
+  days: number;
+  hauledG: number;
+  grossCents: number;
+  advanceCents: number;
+  netCents: number;
+  paidBy: string;
+  createdBy: string;
+  createdAt: string;
+  syncedAt: string | null;
+}
+
+/**
+ * A 4-digit PIN for the site tablet, kept as a PBKDF2 hash made on the device.
+ * 'loader': a loader's own PIN. 'staff': an owner's or the manager's PIN for the tablet's manager screens.
+ * Only the site tablet receives these.
+ */
+export interface Pin {
+  id: string;
+  kind: 'loader' | 'staff';
+  salt: string;
+  hash: string;
+  setBy: string;
+  setAt: string;
 }
 
 export interface State {
@@ -302,6 +393,11 @@ export interface State {
   request: ApprovalRequest[];
   cash_count: CashCount[];
   setting: Setting[];
+  time_log: TimeLog[];
+  loading_job: LoadingJob[];
+  loading_job_crew: LoadingCrew[];
+  payslip: Payslip[];
+  pin: Pin[];
 }
 
 export type TableName = keyof State;
@@ -323,6 +419,11 @@ export function emptyState(): State {
     request: [],
     cash_count: [],
     setting: [],
+    time_log: [],
+    loading_job: [],
+    loading_job_crew: [],
+    payslip: [],
+    pin: [],
   };
 }
 

@@ -289,6 +289,8 @@ export function errorKey(code: string): Key {
     'offline',
     'bad_code',
     'too_many_tries',
+    'nothing_due',
+    'week_paid',
   ];
   return (known.includes(code) ? `err.${code}` : 'err.other') as Key;
 }

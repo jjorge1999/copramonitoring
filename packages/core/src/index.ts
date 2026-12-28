@@ -8,5 +8,6 @@ export * from './stock';
 export * from './prices';
 export * from './advances';
 export * from './workers';
+export * from './loaders';
 export * from './dashboard';
 export * from './commands';
