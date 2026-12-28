@@ -98,6 +98,9 @@ label,
 html,
 body {
   overscroll-behavior: none;
+  /* One finger scrolls; two fingers don't zoom (the owners asked for no zoom).
+     Buttons and fields below use manipulation, which inside this is the same. */
+  touch-action: pan-x pan-y;
 }
 .btn,
 .pick,

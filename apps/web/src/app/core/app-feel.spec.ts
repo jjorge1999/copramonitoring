@@ -33,4 +33,21 @@ describe('the app feels like an installed app', () => {
     expect(tap(digit, 1000)).toBe(false);
     expect(tap(digit, 1100)).toBe(false);
   });
+
+  it('stops a two-finger pinch but never a one-finger scroll', () => {
+    document.body.innerHTML = '<main id="m"></main>';
+    undo = installAppFeel();
+    const m = document.getElementById('m')!;
+    const move = (fingers: number) => {
+      const e = new Event('touchmove', { bubbles: true, cancelable: true }) as TouchEvent;
+      Object.defineProperty(e, 'touches', { value: Array.from({ length: fingers }, () => ({})) });
+      m.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect(move(1)).toBe(false);
+    expect(move(2)).toBe(true);
+    const g = new Event('gesturestart', { bubbles: true, cancelable: true });
+    m.dispatchEvent(g);
+    expect(g.defaultPrevented).toBe(true);
+  });
 });
