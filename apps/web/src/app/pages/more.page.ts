@@ -4,10 +4,11 @@ import { BooksService } from '../core/books.service';
 import { I18n, TPipe } from '../core/i18n';
 import { SessionService } from '../core/session.service';
 import { ReadBack, TopBar, errorKey } from '../ui/ui';
+import { InstallPanel } from '../ui/install';
 
 @Component({
   selector: 'app-more',
-  imports: [TPipe, TopBar, RouterLink, ReadBack],
+  imports: [TPipe, TopBar, RouterLink, ReadBack, InstallPanel],
   template: `
     <app-top [title]="'home.more' | t" [back]="confirming() ? cancelBack : null" />
     <main class="page">
@@ -57,6 +58,7 @@ import { ReadBack, TopBar, errorKey } from '../ui/ui';
         }
       </div>
       <h2>{{ 'more.g_app' | t }}</h2>
+      <app-install [signedIn]="true" />
       <div class="stack">
         <a class="btn big" routerLink="/checks">{{ 'checks.title' | t }}</a>
         <a class="btn big" routerLink="/settings">{{ 'more.settings' | t }}</a>

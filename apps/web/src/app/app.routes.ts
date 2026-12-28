@@ -8,7 +8,9 @@ const signedIn: CanActivateFn = () => {
   const s = inject(SessionService);
   const router = inject(Router);
   if (s.device() && s.isSite()) return router.parseUrl('/tablet');
-  if (!s.device() || !s.hasPin()) return router.parseUrl('/welcome');
+  // A visitor whose phone isn't set up sees what the app is first; a half-set-up phone goes on to its PIN.
+  if (!s.device()) return router.parseUrl('/intro');
+  if (!s.hasPin()) return router.parseUrl('/welcome');
   if (!s.unlocked()) return router.parseUrl('/lock');
   return true;
 };
@@ -16,7 +18,7 @@ const signedIn: CanActivateFn = () => {
 /** The shared site tablet: set up by Jomz, shows only the loader screens, no phone PIN. */
 const siteTablet: CanActivateFn = () => {
   const s = inject(SessionService);
-  if (!s.device()) return inject(Router).parseUrl('/welcome');
+  if (!s.device()) return inject(Router).parseUrl('/intro');
   return s.isSite() ? true : inject(Router).parseUrl('/');
 };
 
@@ -31,6 +33,7 @@ function withPhoneBack(list: Routes): Routes {
 }
 
 export const routes: Routes = [
+  { path: 'intro', loadComponent: () => import('./pages/intro.page').then((m) => m.IntroPage) },
   { path: 'welcome', loadComponent: () => import('./pages/welcome.page').then((m) => m.WelcomePage) },
   { path: 'lock', loadComponent: () => import('./pages/lock.page').then((m) => m.LockPage) },
   { path: 'setup', canDeactivate: [phoneBackStepsBack], loadComponent: () => import('./pages/setup.page').then((m) => m.SetupPage) },

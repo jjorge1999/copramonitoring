@@ -4,6 +4,7 @@ import { BooksService } from './core/books.service';
 import { I18n } from './core/i18n';
 import { SessionService } from './core/session.service';
 import { UpdatesService } from './core/updates.service';
+import { InstallService } from './core/install.service';
 
 @Component({
   selector: 'app-root',
@@ -27,6 +28,8 @@ export class App {
     document.documentElement.lang = inject(I18n).lang();
     void this.start();
     inject(UpdatesService).start();
+    // Catch Android's install prompt early; it fires once, soon after the page opens.
+    inject(InstallService);
     // When the phone locks while a screen is open (long time away, Lock now, phone removed), show the PIN screen.
     effect(() => {
       const s = this.session;

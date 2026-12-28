@@ -1101,3 +1101,117 @@ table.sum tr.strong {
     transform: none !important;
   }
 }
+
+/* ---- install steps ---------------------------------------------------- */
+.steps {
+  margin: 0;
+  padding-left: 1.4em;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+
+/* ---- introduction page (for visitors whose phone isn't set up) ---------- */
+.intro {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 0 var(--s4) var(--s6);
+}
+.intro-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: var(--s4) 0;
+}
+.intro-bar .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  font-weight: 800;
+  font-size: var(--t-lg);
+}
+.intro-bar .brand img {
+  border-radius: 8px;
+}
+.hero {
+  text-align: center;
+  padding: var(--s6) 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s4);
+}
+.hero-icon {
+  border-radius: 26px;
+  box-shadow: 0 12px 30px rgba(30, 107, 60, 0.25);
+}
+.hero h1 {
+  font-size: clamp(1.8rem, 6vw, 3rem);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  max-width: 18ch;
+  margin: 0;
+}
+.hero .lead {
+  font-size: var(--t-md);
+  color: var(--muted);
+  max-width: 36rem;
+  margin: 0;
+}
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s3);
+  width: 100%;
+  max-width: 34rem;
+}
+.hero-actions .btn {
+  flex: 1 1 14rem;
+}
+.intro-section {
+  padding: var(--s5) 0;
+  border-top: 1px solid var(--line);
+}
+.intro-section h2 {
+  margin: 0 0 var(--s4);
+}
+.features {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: var(--s3);
+}
+.feature {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  padding: var(--s4);
+  box-shadow: inset 4px 0 0 var(--green);
+}
+.feature h3 {
+  margin: 0 0 var(--s2);
+  font-size: var(--t-md);
+}
+.feature p {
+  margin: 0;
+  color: var(--muted);
+}
+.start {
+  margin: 0;
+  padding-left: 1.4em;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  max-width: 40rem;
+}
+#install .card {
+  max-width: 34rem;
+}
+.intro-foot {
+  border-top: 1px solid var(--line);
+  padding-top: var(--s4);
+  color: var(--muted);
+  font-size: var(--t-sm);
+}
