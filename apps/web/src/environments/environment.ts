@@ -1,8 +1,7 @@
 /**
- * Production settings. Before deploying, set apiBase to the Worker's address
- * (for example https://copra-api.<your-subdomain>.workers.dev), and set the
- * Worker's ALLOWED_ORIGIN to this app's Pages address.
+ * Production: the app and the API are served by the same Cloudflare Worker,
+ * so API calls go to the same address the app was opened from.
  */
 export const environment = {
-  apiBase: 'https://copra-api.REPLACE-ME.workers.dev',
+  apiBase: '',
 };

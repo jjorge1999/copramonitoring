@@ -52,17 +52,29 @@ Then open http://localhost:4200/setup, enter the admin key, add a person, make a
 ## Tests
 
 ```bash
-npm test            # core rules, API (real migration on Node's SQLite), and app screens
+npm test            # core rules, API (real migrations on Node's SQLite), and app screens
 npm run typecheck
 ```
 
-## Deploy (not done yet; waits for Jomz's yes)
+## Deploy
 
-1. `npx wrangler d1 create copra` and paste the `database_id` into `apps/api/wrangler.toml`.
-2. `npx wrangler secret put ADMIN_KEY` (a long random key only Jomz keeps).
-3. `npm run db:migrate:remote -w @copra/api` then `npm run deploy -w @copra/api`.
-4. Put the Worker address in `apps/web/src/environments/environment.ts`, build with `npm run build:web`, and deploy `apps/web/dist/web/browser` to Cloudflare Pages.
-5. Set `ALLOWED_ORIGIN` in `wrangler.toml` to the Pages address and deploy the Worker again.
+One Cloudflare Worker named `copramonitoring` serves both the app and the API on the same address (`/api/*` goes to the API, everything else to the app). `.github/workflows/deploy.yml` deploys it with wrangler on every push to main:
+
+1. installs, typechecks, tests and builds the app;
+2. creates the D1 database `copramonitoring` the first time, and puts its id into `wrangler.toml` for the deploy;
+3. applies the D1 migrations;
+4. runs `wrangler deploy`;
+5. sets the `ADMIN_KEY` Worker secret from the GitHub secret of the same name, if there is one.
+
+It deploys nothing until the repository has these GitHub Actions secrets:
+
+| Secret | What it is |
+| --- | --- |
+| `CLOUDFLARE_API_TOKEN` | A Cloudflare API token with **Account → Workers Scripts: Edit** and **Account → D1: Edit** (the "Edit Cloudflare Workers" template plus D1 Edit works) |
+| `CLOUDFLARE_ACCOUNT_ID` | The Cloudflare account id (Workers & Pages overview, right side) |
+| `ADMIN_KEY` | A long random key for Jomz's `/setup` screen (optional but needed to add people) |
+
+After the first deploy the app is at `https://copramonitoring.<your-subdomain>.workers.dev`. Open `/setup` there to add your parents and the manager and make their setup codes. To deploy by hand instead: `npx wrangler login`, then the same steps from `apps/api`.
 
 ## Before real use
 
