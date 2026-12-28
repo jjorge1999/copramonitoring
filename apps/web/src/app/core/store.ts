@@ -43,6 +43,10 @@ export const kv = {
   async del(key: string): Promise<void> {
     await tx('readwrite', (s) => s.delete(key));
   },
+  /** Everything this phone keeps: used when it signs out. */
+  async clear(): Promise<void> {
+    await tx('readwrite', (s) => s.clear());
+  },
 };
 
 /** The same store, for screens that take it by injection (tests give an in-memory one). */

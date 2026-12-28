@@ -6,12 +6,13 @@ import type { Key } from '../core/dict';
 import { dateTime, kg, perKg, pesos } from '../core/format';
 import { I18n, TPipe } from '../core/i18n';
 import { SessionService } from '../core/session.service';
+import { TONE_MARK, signTone, type Tone } from '../ui/ui';
 
 interface Tile {
   label: Key;
   value: string;
   link: string;
-  tone?: 'bad';
+  tone?: Tone;
 }
 
 const ALERT_LINK: Record<AlertKind, string> = {
@@ -48,8 +49,8 @@ const ALERT_LINK: Record<AlertKind, string> = {
 
       <section class="tiles">
         @for (tile of tiles(); track tile.label) {
-          <a class="tile" [class.bad]="tile.tone === 'bad'" [routerLink]="tile.link">
-            <span class="tile-value">{{ tile.value }}</span>
+          <a class="tile" [class]="tile.tone ? 'tile tone-' + tile.tone : 'tile'" [routerLink]="tile.link">
+            <span class="tile-value">@if (tile.tone) {<span class="cue" aria-hidden="true">{{ mark[tile.tone] }}</span>}{{ tile.value }}</span>
             <span class="tile-label">{{ tile.label | t }}</span>
           </a>
         }
@@ -79,6 +80,7 @@ export class HomePage {
   readonly session = inject(SessionService);
   private i18n = inject(I18n);
 
+  readonly mark = TONE_MARK;
   readonly lastSync = computed(() => (this.books.lastSync() ? dateTime(this.books.lastSync()!) : ''));
 
   readonly tiles = computed<Tile[]>(() => {
@@ -87,11 +89,12 @@ export class HomePage {
     const me = this.session.me();
     if (this.session.isOwner()) {
       const n = bigNumbers(s, now);
+      const overdue = alerts(s, now, me ? { id: me.id, role: me.role } : undefined).some((a) => a.kind === 'advance_overdue');
       return [
         { label: 'home.cash', value: pesos(n.cashCents), link: '/list/cash', tone: n.cashCents < 0 ? 'bad' : undefined },
         { label: 'home.stock', value: kg(n.stockG), link: '/list/stock' },
-        { label: 'home.advances', value: pesos(n.advancesOwedCents), link: '/list/advances' },
-        { label: 'home.profit', value: pesos(n.profitThisMonthCents), link: '/list/profit', tone: n.profitThisMonthCents < 0 ? 'bad' : undefined },
+        { label: 'home.advances', value: pesos(n.advancesOwedCents), link: '/list/advances', tone: overdue ? 'warn' : undefined },
+        { label: 'home.profit', value: pesos(n.profitThisMonthCents), link: '/list/profit', tone: signTone(n.profitThisMonthCents) },
       ];
     }
     // The manager sees their own cash, the stock, today's buying and the price.
@@ -100,8 +103,9 @@ export class HomePage {
       .filter((p) => manilaDate(p.createdAt) === today)
       .reduce((sum, p) => sum + p.grossG, 0);
     const price = buyPriceAt(s, now);
+    const myCash = holderBalance(s.money_entry, me?.id ?? '');
     return [
-      { label: 'home.my_cash', value: pesos(holderBalance(s.money_entry, me?.id ?? '')), link: '/list/cash' },
+      { label: 'home.my_cash', value: pesos(myCash), link: '/list/cash', tone: myCash < 0 ? 'bad' : undefined },
       { label: 'home.stock', value: kg(stockSummary(s).onHandG), link: '/list/stock' },
       { label: 'home.bought_today', value: kg(boughtToday), link: '/list/purchases' },
       { label: 'home.price', value: price ? perKg(price.centsPerKg) : '—', link: '/price' },

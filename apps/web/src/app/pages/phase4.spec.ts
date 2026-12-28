@@ -98,6 +98,19 @@ describe('weekly summary page', () => {
     expect(row.querySelectorAll('td')[0]!.textContent).toBe('0 kg');
   });
 
+  it('colours this week by meaning, with a mark beside the colour', () => {
+    const b = books();
+    const { fixture, el } = mount(SummaryPage, b.get(), OWNER);
+    fixture.detectChanges();
+    const cell = (label: string) => Array.from(el.querySelectorAll('table.sum tr')).find((r) => r.textContent?.includes(label))!.querySelectorAll('td')[0]!;
+    // Paid to farmers is money out: red with ▼.
+    expect(cell('Paid to farmers').className).toBe('tone-bad');
+    expect(cell('Paid to farmers').querySelector('.cue')?.textContent).toBe('▼');
+    // Copra bought is a plain count: no colour, no mark.
+    expect(cell('Copra bought').className).toBe('');
+    expect(cell('Copra bought').querySelector('.cue')).toBeNull();
+  });
+
   it('gives the PCA month totals', () => {
     const b = books();
     const { fixture, el } = mount(PcaPage, b.get(), OWNER);

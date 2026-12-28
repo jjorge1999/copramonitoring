@@ -1,16 +1,27 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { BooksService } from '../core/books.service';
-import { TPipe } from '../core/i18n';
+import { I18n, TPipe } from '../core/i18n';
 import { SessionService } from '../core/session.service';
-import { TopBar } from '../ui/ui';
+import { ReadBack, TopBar, errorKey } from '../ui/ui';
 
 @Component({
   selector: 'app-more',
-  imports: [TPipe, TopBar, RouterLink],
+  imports: [TPipe, TopBar, RouterLink, ReadBack],
   template: `
-    <app-top [title]="'home.more' | t" />
+    <app-top [title]="'home.more' | t" [back]="confirming() ? cancelBack : null" />
     <main class="page">
+      @if (confirming()) {
+        <app-readback
+          [sentence]="'signout.q' | t: { name: session.me()?.name ?? '' }"
+          [warnings]="signOutWarnings()"
+          [error]="error()"
+          [yesLabel]="'signout.yes' | t"
+          [busy]="busy()"
+          (yes)="signOut()"
+          (no)="confirming.set(false)"
+        />
+      } @else {
       @if (session.isOwner()) {
         <div class="stack">
           <a class="btn big" routerLink="/summary">{{ 'sum.title' | t }}</a>
@@ -50,7 +61,9 @@ import { TopBar } from '../ui/ui';
         <a class="btn big" routerLink="/checks">{{ 'checks.title' | t }}</a>
         <a class="btn big" routerLink="/settings">{{ 'more.settings' | t }}</a>
         <button type="button" class="btn big" (click)="lock()">{{ 'more.lock' | t }}</button>
+        <button type="button" class="btn big no" (click)="error.set(''); confirming.set(true)">{{ 'signout.button' | t }}</button>
       </div>
+      }
     </main>
   `,
 })
@@ -59,6 +72,41 @@ export class MorePage {
   private books = inject(BooksService);
   private router = inject(Router);
   readonly pending = computed(() => this.books.state().request.filter((r) => r.status === 'pending').length);
+
+  private i18n = inject(I18n);
+  readonly confirming = signal(false);
+  readonly busy = signal(false);
+  readonly error = signal('');
+  readonly cancelBack = () => this.confirming.set(false);
+  readonly signOutWarnings = computed(() => {
+    const n = this.books.outbox().length;
+    return [this.i18n.t('signout.what'), ...(n ? [this.i18n.t('signout.unsent', { n })] : [])];
+  });
+
+  /** Send what is waiting, then sign this phone out and go back to the setup-code screen. */
+  async signOut() {
+    this.busy.set(true);
+    this.error.set('');
+    try {
+      await this.books.sync();
+      const left = this.books.outbox().length;
+      if (left) {
+        this.error.set(this.i18n.t('signout.still_unsent', { n: left }));
+        return;
+      }
+      const r = await this.session.signOut();
+      if (!r.ok) {
+        this.error.set(this.i18n.t(errorKey(r.error)));
+        return;
+      }
+      this.leave();
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  /** A full reload, so nothing of the person who signed out stays in memory. Swapped in tests. */
+  leave: () => void = () => window.location.assign('/welcome');
 
   lock() {
     this.session.lockNow();

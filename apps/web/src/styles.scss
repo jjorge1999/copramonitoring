@@ -610,8 +610,34 @@ dl {
   font-size: var(--t-sm);
   font-weight: 600;
 }
-.tile.bad .tile-value {
-  color: var(--red);
+/* Number colours by meaning (with a ▲ ▼ ! mark, so colour is never the only sign). */
+.tone-good {
+  --tone: var(--green-ink);
+  --tone-line: #b9d8c4;
+}
+.tone-bad {
+  --tone: var(--red);
+  --tone-line: #eec2bd;
+}
+.tone-warn {
+  --tone: var(--amber);
+  --tone-line: var(--amber-line);
+}
+.tile.tone-good,
+.tile.tone-bad,
+.tile.tone-warn {
+  border-color: var(--tone-line);
+  box-shadow: inset 4px 0 0 var(--tone), var(--shadow);
+}
+.tile[class*='tone-'] .tile-value,
+td[class*='tone-'] {
+  color: var(--tone);
+}
+.cue {
+  display: inline-block;
+  margin-right: 0.25em;
+  font-size: 0.7em;
+  vertical-align: 0.12em;
 }
 .alert {
   display: flex;

@@ -256,6 +256,33 @@ export class SessionService {
     }
   }
 
+  /**
+   * Sign this phone out so another person can set it up: the server stops
+   * accepting its token, and everything kept on the phone is cleared.
+   * The caller makes sure no entries are still waiting to be sent.
+   */
+  async signOut(): Promise<{ ok: true } | { ok: false; error: string }> {
+    const token = this.token();
+    if (token) {
+      let res: Response;
+      try {
+        res = await fetch(`${environment.apiBase}/api/sign-out`, { method: 'POST', headers: { authorization: `Bearer ${token}` } });
+      } catch {
+        return { ok: false, error: 'offline' };
+      }
+      // 401: the phone was already removed, so there is nothing left to end on the server.
+      if (!res.ok && res.status !== 401) return { ok: false, error: 'server_error' };
+    }
+    await kv.clear();
+    this.device.set(null);
+    this.lock = null;
+    this.record = null;
+    this.hasPin.set(false);
+    this.hasFingerprint.set(false);
+    this.unlocked.set(false);
+    return { ok: true };
+  }
+
   lockNow(): void {
     this.unlocked.set(false);
     void this.forgetUnlock();
