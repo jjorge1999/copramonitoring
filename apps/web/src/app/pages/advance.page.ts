@@ -108,7 +108,7 @@ export class AdvancePage {
   readonly parties = computed(() => {
     const s = this.books.state();
     if (this.partyType() === 'farmer') return farmerItems(s);
-    return s.worker.map((w) => ({ id: w.id, label: w.name, sub: this.i18n.t(w.kind === 'hauler' ? 'workers.hauler' : 'workers.loader') }));
+    return s.worker.filter((w) => !w.removedAt).map((w) => ({ id: w.id, label: w.name, sub: this.i18n.t(w.kind === 'hauler' ? 'workers.hauler' : 'workers.loader') }));
   });
 
   async addFarmer(name: string) {

@@ -1,13 +1,14 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { acceptedRateAt, manilaDate, openRate, payWeekOf, setting, workDays, workerPay, type Worker, type WorkerRate } from '@copra/core';
+import { acceptedRateAt, manilaDate, openRate, payWeekOf, setting, workDays, workerPay, workerRemoveBlock, type Worker, type WorkerRate } from '@copra/core';
 import { BooksService } from '../core/books.service';
-import { kg, perKg, pesos } from '../core/format';
+import { date, kg, perKg, pesos } from '../core/format';
+import { nameOf } from '../core/names';
 import { I18n, TPipe } from '../core/i18n';
 import { SessionService } from '../core/session.service';
 import { NumberInput, ReadBack, SignaturePad, TopBar, errorKey } from '../ui/ui';
 
-type Mode = 'list' | 'add' | 'accept' | 'rate';
+type Mode = 'list' | 'add' | 'accept' | 'rate' | 'remove';
 
 /**
  * Workers who are not app users. Haulers bring copra to the warehouse and are
@@ -42,12 +43,44 @@ type Mode = 'list' | 'add' | 'accept' | 'rate';
               @if (row.pay.dueCents > 0) {
                 <a class="btn big" routerLink="/pay">{{ 'workers.pay_btn' | t }}</a>
               }
-              <button type="button" class="btn small" (click)="startRate(row.worker)">{{ 'workers.rate_btn' | t }}</button>
+              <div class="card-actions">
+                <button type="button" class="btn small" (click)="startRate(row.worker)">{{ 'workers.rate_btn' | t }}</button>
+                @if (canRemove()) {
+                  <button type="button" class="btn small" (click)="startRemove(row.worker)">{{ 'people.remove_btn' | t: { name: row.worker.name } }}</button>
+                }
+              </div>
             </section>
           } @empty {
             <p>{{ 'workers.none' | t }}</p>
           }
           <button type="button" class="btn primary big" (click)="startAdd()">{{ 'workers.add' | t }}</button>
+          @if (removed().length) {
+            <h2>{{ 'people.removed_title' | t }}</h2>
+            <ul class="rows">
+              @for (r of removed(); track r.worker.id) {
+                <li>
+                  <div class="row-main">
+                    <span>{{ r.worker.name }} · {{ (r.worker.kind === 'hauler' ? 'workers.hauler' : 'workers.loader') | t }}</span>
+                    @if (canRemove()) {
+                      <button type="button" class="btn small" (click)="restore(r.worker)">{{ 'people.bring_back' | t }}</button>
+                    }
+                  </div>
+                  <small>{{ 'people.removed_line' | t: { who: r.who, date: r.when } }}</small>
+                </li>
+              }
+            </ul>
+          }
+        }
+
+        @case ('remove') {
+          <app-readback
+            [sentence]="'people.remove_worker' | t: { name: worker()?.name ?? '' }"
+            [error]="error()"
+            [busy]="busy()"
+            [yesLabel]="'people.remove_btn' | t: { name: worker()?.name ?? '' }"
+            (yes)="saveRemove()"
+            (no)="mode.set('list')"
+          />
         }
 
         @case ('add') {
@@ -110,6 +143,12 @@ export class WorkersPage {
   readonly rateDone = signal(false);
   readonly signature = signal<string | null>(null);
   readonly error = signal('');
+  readonly busy = signal(false);
+  /** Owners and the manager add workers, so both can remove and bring them back. */
+  readonly canRemove = computed(() => {
+    const role = this.session.me()?.role;
+    return role === 'owner' || role === 'manager';
+  });
 
   readonly backFn = () => this.mode.set('list');
 
@@ -117,7 +156,7 @@ export class WorkersPage {
     const s = this.books.state();
     const now = new Date().toISOString();
     const pay = workerPay(s, now);
-    return s.worker.map((w) => {
+    return s.worker.filter((w) => !w.removedAt).map((w) => {
       const p = pay.find((x) => x.worker.id === w.id)!;
       const open = openRate(s, w.id);
       const accepted = acceptedRateAt(s, w.id, now);
@@ -129,6 +168,39 @@ export class WorkersPage {
       return { worker: w, pay: p, rateText, daysThisWeek, offered: open?.status === 'offered' ? open : null };
     });
   });
+
+  readonly removed = computed(() => {
+    const s = this.books.state();
+    return s.worker
+      .filter((w) => w.removedAt)
+      .sort((a, b) => b.removedAt!.localeCompare(a.removedAt!))
+      .map((worker) => ({ worker, who: nameOf(s, worker.removedBy), when: date(worker.removedAt!) }));
+  });
+
+  startRemove(w: Worker) {
+    this.resetForm();
+    this.worker.set(w);
+    // Say up front when the worker can't be removed yet, and why.
+    const block = workerRemoveBlock(this.books.state(), w.id, new Date().toISOString());
+    if (block) this.error.set(this.i18n.t(errorKey(block)));
+    this.mode.set('remove');
+  }
+
+  async saveRemove() {
+    if (this.busy()) return;
+    this.busy.set(true);
+    const r = await this.books.submit('remove_worker', { workerId: this.worker()!.id });
+    this.busy.set(false);
+    if (!r.ok) return this.error.set(this.i18n.t(errorKey(r.error)));
+    this.mode.set('list');
+  }
+
+  async restore(w: Worker) {
+    if (this.busy()) return;
+    this.busy.set(true);
+    await this.books.submit('restore_worker', { workerId: w.id });
+    this.busy.set(false);
+  }
 
   rateText(r: WorkerRate) {
     return r.payType === 'per_kg' ? perKg(r.rateCents) : `${pesos(r.rateCents)}/${this.i18n.t('workers.day')}`;

@@ -8,6 +8,7 @@ import { date, kg, perKg, pesos, pct } from '../core/format';
 import { I18n, TPipe } from '../core/i18n';
 import { nameOf } from '../core/names';
 import { TONE_MARK, TopBar, signTone, type Tone } from '../ui/ui';
+import { FitText } from '../ui/fit';
 
 interface Line {
   label: Key;
@@ -21,7 +22,7 @@ interface Line {
 /** The owners' week on one page, with last week beside it, and the cash each person holds. Printable. */
 @Component({
   selector: 'app-summary',
-  imports: [TPipe, TopBar, RouterLink],
+  imports: [TPipe, TopBar, RouterLink, FitText],
   template: `
     <app-top [title]="'sum.title' | t" />
     <main class="page">
@@ -43,8 +44,8 @@ interface Line {
           @for (l of lines(); track l.label) {
             <tr [class.strong]="l.strong">
               <th scope="row">{{ l.label | t }}</th>
-              <td [class]="l.tone ? 'tone-' + l.tone : ''">@if (l.tone) {<span class="cue" aria-hidden="true">{{ mark[l.tone] }}</span>}{{ l.now }}</td>
-              <td>{{ l.before }}</td>
+              <td [class]="l.tone ? 'tone-' + l.tone : ''"><span class="fit" [appFit]="l.now" [fitMin]="12">@if (l.tone) {<span class="cue" aria-hidden="true">{{ mark[l.tone] }}</span>}{{ l.now }}</span></td>
+              <td><span class="fit" [appFit]="l.before" [fitMin]="12">{{ l.before }}</span></td>
             </tr>
           }
         </tbody>

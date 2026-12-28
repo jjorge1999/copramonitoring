@@ -372,6 +372,44 @@ describe('entries from the app', () => {
   });
 });
 
+describe('removing a farmer or a worker', () => {
+  it('keeps their records and logs who removed and brought them back', async () => {
+    const nanay = await person('Nanay', 'owner');
+    const mgr = await person('Manager', 'manager');
+    const farmer = cmd('add_farmer', { name: 'Pedro Santos' });
+    const hauler = cmd('add_worker', { name: 'Rudy', kind: 'hauler', rateCents: 20 });
+    const r1 = await call('POST', '/api/commands', { token: nanay.token, body: { commands: [cmd('set_buy_price', { centsPerKg: 45_00 }), farmer, hauler] } });
+    expect(r1.data.results.every((r: any) => r.ok)).toBe(true);
+
+    // The manager can't remove a farmer; an owner can.
+    const deny = await call('POST', '/api/commands', { token: mgr.token, body: { commands: [cmd('remove_farmer', { farmerId: farmer.id })] } });
+    expect(deny.data.results[0]).toMatchObject({ ok: false, error: 'not_allowed' });
+    const rm = await call('POST', '/api/commands', {
+      token: nanay.token,
+      body: { commands: [cmd('remove_farmer', { farmerId: farmer.id })] },
+    });
+    expect(rm.data.results[0].ok).toBe(true);
+    // The manager can remove a worker.
+    const rmw = await call('POST', '/api/commands', { token: mgr.token, body: { commands: [cmd('remove_worker', { workerId: hauler.id })] } });
+    expect(rmw.data.results[0].ok).toBe(true);
+    const back = await call('POST', '/api/commands', { token: nanay.token, body: { commands: [cmd('restore_farmer', { farmerId: farmer.id })] } });
+    expect(back.data.results[0].ok).toBe(true);
+
+    const s = (await call('GET', '/api/state', { token: nanay.token })).data.state as State;
+    expect(s.farmer[0]).toMatchObject({ id: farmer.id, removedAt: null });
+    expect(s.worker[0]).toMatchObject({ id: hauler.id, removedBy: mgr.id });
+
+    const audit = db.db.prepare("SELECT user_id, table_name, record_id, after FROM audit_log WHERE table_name IN ('farmer', 'worker') ORDER BY id").all() as any[];
+    expect(audit.map((a) => [a.user_id, a.table_name, a.record_id])).toEqual([
+      [nanay.id, 'farmer', farmer.id],
+      [mgr.id, 'worker', hauler.id],
+      [nanay.id, 'farmer', farmer.id],
+    ]);
+    expect(JSON.parse(audit[0].after)).toMatchObject({ removedBy: nanay.id });
+    expect(JSON.parse(audit[2].after)).toEqual({ removedAt: null, removedBy: null });
+  });
+});
+
 describe('phase 2: interest, the site tablet and the pay sheet', () => {
   it('runs a loader week from the tablet to the pay sheet, with interest on the advance', async () => {
     const nanay = await person('Nanay', 'owner');

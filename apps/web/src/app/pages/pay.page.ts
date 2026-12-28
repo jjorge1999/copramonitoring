@@ -26,7 +26,7 @@ import { ReadBack, TopBar, errorKey, type ReadLine } from '../ui/ui';
         </div>
         @for (r of rows(); track r.worker.id) {
           <section class="card">
-            <p class="sentence">{{ r.worker.name }} · {{ (r.worker.kind === 'hauler' ? 'workers.hauler' : 'workers.loader') | t }}</p>
+            <p class="sentence">{{ r.worker.name }} · {{ (r.worker.kind === 'hauler' ? 'workers.hauler' : 'workers.loader') | t }}@if (r.worker.removedAt) { <span class="badge">{{ 'people.removed_badge' | t }}</span>}</p>
             @if (r.worker.kind === 'loader') {
               <p>{{ 'pay.days_line' | t: { days: r.days.length, amount: pesos(r.earnedCents) } }}</p>
               <small class="hint">{{ dayList(r) }}</small>

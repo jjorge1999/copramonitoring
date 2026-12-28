@@ -14,7 +14,7 @@ function setup() {
   const unrecoverable = new Subject<any>();
   const sw = { isEnabled: true, versionUpdates, unrecoverable, checks: 0, activated: 0, checkForUpdate: async () => { sw.checks++; return false; }, activateUpdate: async () => { sw.activated++; return true; } };
   TestBed.configureTestingModule({
-    providers: [provideRouter([{ path: '', component: Blank }, { path: 'buy', component: Blank }, { path: 'welcome', component: Blank }]), { provide: SwUpdate, useValue: sw }],
+    providers: [provideRouter([{ path: '', component: Blank }, { path: 'buy', component: Blank }, { path: 'welcome', component: Blank }, { path: 'lock', component: Blank }]), { provide: SwUpdate, useValue: sw }],
   });
   const updates = TestBed.inject(UpdatesService);
   const router = TestBed.inject(Router);
@@ -65,6 +65,23 @@ describe('new versions reach the phone', () => {
     t.versionUpdates.next(ready);
     await flush();
     expect(t.reloads()).toBe(0);
+  });
+
+  it('never switches while the PIN is being typed, and switches right after it opens', async () => {
+    const t = setup();
+    // The app opens on the PIN screen (after Lock the app, or 12 hours unused) and a new version arrives.
+    await t.router.navigateByUrl('/lock');
+    t.updates.start();
+    t.versionUpdates.next(ready);
+    await flush();
+    expect(t.reloads()).toBe(0);
+    // Coming back to the app on the PIN screen does not reload either.
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(t.reloads()).toBe(0);
+    // One right PIN opens the home screen, and the new version goes in then.
+    await t.router.navigateByUrl('/');
+    await flush();
+    expect(t.reloads()).toBe(1);
   });
 
   it('on the site tablet, switches only on its start screen', async () => {

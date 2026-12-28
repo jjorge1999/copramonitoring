@@ -63,11 +63,23 @@ Not yet (per the plan): lots per bodega (waiting on how many bodegas there are),
 
 ## Updates reach every phone
 
-The app works offline through Angular's service worker, which on its own keeps showing the old version until every tab is closed (on an iPhone home-screen app that can be days). `core/updates.service.ts` checks for a new version when the app opens and whenever it comes back to the front, and switches to it at once if the app has just opened, or else at the next safe moment: the home, lock or More screen, the site tablet's start screen, or the next time the app comes to the front. It never switches while a phone is being set up. Unsent entries are kept on the phone and survive the switch. `public/_headers` tells Cloudflare Pages not to cache `index.html`, `ngsw.json` and the worker scripts.
+The app works offline through Angular's service worker, which on its own keeps showing the old version until every tab is closed (on an iPhone home-screen app that can be days). `core/updates.service.ts` checks for a new version when the app opens and whenever it comes back to the front, and switches to it at once if the app has just opened, or else at the next safe moment: the home or More screen, the site tablet's start screen, or the next time the app comes to the front. It never switches while a phone is being set up or while someone is typing their PIN; it waits until the PIN has opened the app. Unsent entries are kept on the phone and survive the switch. `public/_headers` tells Cloudflare Pages not to cache `index.html`, `ngsw.json` and the worker scripts.
 
 ## Handing over an advance from the manager's phone
 
 When an owner approves the manager's advance request, they choose the interest there (none, per month or per year). The manager's home screen then shows *Get Pedro's signature and give ₱2,000*. That screen shows the written terms, which name the owner who approved and the manager handing it over, with the owner's interest. It has one signature box, for the borrower. The owner's approval is the owner's side, the cash comes out of the manager's hands, and the agreement is sealed with the same fingerprint as one signed on an owner's phone. An owner can still sign with the borrower on their own phone as before, and can change the interest there.
+
+## Signing the site tablet out
+
+On the tablet, tap *Manager*, pick an owner or the manager and type their tablet PIN, then *Sign out of this tablet*. Loaders never see it. It sends any waiting taps first (and stays signed in if they can't be sent yet), then goes back to the setup-code screen. To use the tablet again, make a new setup code on the Setup page.
+
+## Removing a farmer or a worker
+
+An owner removes a farmer from the farmer's page (Remove, then one Yes). The owners or the manager remove a worker from the Workers page. A removed person drops off the lists, the buying and advance pickers, the hauler choices and the site tablet, and is listed under *Removed* with who removed them and when, with *Bring back*. Nothing is erased: their tickets, advances, time logs and pay stay in the books, and still count in statements, This week, the PCA report and every total. Each remove and bring-back is kept in the command log and the audit log (who, when, whom). The app says plainly why someone can't be removed yet: an advance not finished (asked, approved, or still owed), pay still owed, or a loader still on the site. An entry made on a phone before the remove (offline) is still accepted, and a removed loader who is still on the site can tap Time out.
+
+## Big numbers
+
+Dashboard cards always show the whole amount, to the centavo. A long amount shrinks to fit its card; when it would get too small to read on half a row (millions on a phone), that card takes the whole row. On This week, a phone puts each row's name above its two amounts, and the amounts shrink to fit. Nothing is cut off or scrolled sideways.
 
 ## Layout
 

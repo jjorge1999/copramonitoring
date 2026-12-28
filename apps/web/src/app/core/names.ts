@@ -16,7 +16,8 @@ export function nameOf(state: State, id: string | null | undefined): string {
 export function farmerItems(state: State): PickItem[] {
   const last = new Map<string, string>();
   for (const p of live(state.purchase)) if ((last.get(p.farmerId) ?? '') < p.createdAt) last.set(p.farmerId, p.createdAt);
-  return [...state.farmer]
+  return state.farmer
+    .filter((f) => !f.removedAt)
     .sort((a, b) => (last.get(b.id) ?? b.createdAt).localeCompare(last.get(a.id) ?? a.createdAt))
     .map((f) => ({ id: f.id, label: f.name, sub: f.barangay ?? undefined }));
 }

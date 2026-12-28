@@ -22,7 +22,8 @@ import { date, dateTime, pesos, time } from '../core/format';
 import { I18n, LANGS, TPipe } from '../core/i18n';
 import { newPinHash, pinHash, pinTooEasy } from '../core/pin';
 import { DEVICE_KV } from '../core/store';
-import { NumberInput, SignaturePad, errorKey } from '../ui/ui';
+import { SessionService } from '../core/session.service';
+import { NumberInput, ReadBack, SignaturePad, errorKey } from '../ui/ui';
 import { PinPad } from './lock.page';
 
 type Mode =
@@ -44,7 +45,8 @@ type Mode =
   | 'add_readback'
   | 'new_pin'
   | 'new_pin2'
-  | 'reset_pick';
+  | 'reset_pick'
+  | 'signout';
 
 const MAX_TRIES = 5;
 const LOCKOUT_MS = 5 * 60_000;
@@ -74,7 +76,7 @@ function initials(name: string): string {
  */
 @Component({
   selector: 'app-tablet',
-  imports: [TPipe, PinPad, SignaturePad, NumberInput],
+  imports: [TPipe, PinPad, SignaturePad, NumberInput, ReadBack],
   template: `
     <main class="page tablet" (pointerdown)="touch()">
       @switch (mode()) {
@@ -223,6 +225,20 @@ function initials(name: string): string {
           <button type="button" class="btn primary big" (click)="startAdd()">{{ 'tab.mgr_add' | t }}</button>
           <button type="button" class="btn big" (click)="go('reset_pick')">{{ 'tab.mgr_reset' | t }}</button>
           <button type="button" class="btn big" (click)="home()">{{ 'tab.finished' | t }}</button>
+          <!-- Behind an owner's or the manager's PIN, so loaders can't sign the tablet out. -->
+          <button type="button" class="btn small" (click)="error.set(''); go('signout')">{{ 'tab.signout' | t }}</button>
+        }
+
+        @case ('signout') {
+          <app-readback
+            [sentence]="'tab.signout_q' | t"
+            [warnings]="signOutWarnings()"
+            [error]="error()"
+            [yesLabel]="'signout.yes' | t"
+            [busy]="busy()"
+            (yes)="signOut()"
+            (no)="go('mgr_menu')"
+          />
         }
 
         @case ('add_name') {
@@ -276,7 +292,9 @@ function initials(name: string): string {
         @case ('reset_pick') {
           <p class="q-text">{{ 'ldr.fix_who' | t }}</p>
           @for (l of loaders(); track l.worker.id) {
+            @if (!l.worker.removedAt) {
             <button type="button" class="pick" (click)="loader.set(l.worker); go('new_pin')">{{ l.worker.name }}</button>
+            }
           }
           <button type="button" class="btn big" (click)="go('mgr_menu')">{{ 'common.back' | t }}</button>
         }
@@ -310,6 +328,32 @@ export class TabletPage {
   private autoTimer: ReturnType<typeof setTimeout> | null = null;
 
   private updates = inject(UpdatesService);
+  private session = inject(SessionService);
+
+  readonly signOutWarnings = computed(() => {
+    const n = this.books.outbox().length;
+    return n ? [this.i18n.t('signout.unsent', { n })] : [];
+  });
+
+  /** Send what is waiting, then sign the tablet out and go back to the setup-code screen. */
+  async signOut() {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.error.set('');
+    try {
+      await this.books.sync();
+      const left = this.books.outbox().length;
+      if (left) return this.error.set(this.i18n.t('tab.signout_unsent', { n: left }));
+      const r = await this.session.signOut();
+      if (!r.ok) return this.error.set(this.i18n.t(errorKey(r.error)));
+      this.leave();
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  /** A full reload, so nothing of the tablet's books stays in memory. Swapped in tests. */
+  leave: () => void = () => window.location.assign('/welcome');
 
   constructor() {
     const clock = setInterval(() => this.now.set(new Date().toISOString()), 15_000);
@@ -339,7 +383,9 @@ export class TabletPage {
       .map((worker) => {
         const status = loaderStatus(s, worker.id, now);
         return { worker, status, initials: initials(worker.name), statusText: this.statusText(worker.id, status) };
-      });
+      })
+      // A removed loader is gone from the tablet, unless still on the site and needing to time out.
+      .filter((l) => !l.worker.removedAt || l.status !== 'off');
   });
 
   readonly staff = computed(() => this.books.state().app_user.filter((u) => !u.disabledAt && (u.role === 'owner' || u.role === 'manager')));
