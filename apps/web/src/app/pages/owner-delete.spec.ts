@@ -102,7 +102,7 @@ describe('owners delete chosen entries', () => {
 
   it('deletes only the ticked purchase, after a read-back, and the stock and cash follow', async () => {
     const b = withEntries();
-    const { el, press, state, settle } = mount(ListPage, b.state, OWNER, { kind: 'purchases' });
+    const { el, press, state, settle, type } = mount(ListPage, b.state, OWNER, { kind: 'purchases' });
     const now = new Date().toISOString();
     const managerCash = holderBalance(state().money_entry, MANAGER.userId);
     await press('Select entries to delete');
@@ -113,14 +113,22 @@ describe('owners delete chosen entries', () => {
     (row.querySelector('.pick-box') as HTMLInputElement).click();
     await settle();
     await press('Delete 1 selected');
-    expect(el.textContent).toContain('Delete these 1?');
+    expect(el.textContent).toContain('Delete these 1 for good?');
+    expect(el.textContent).toContain('This can’t be undone.');
     expect(el.textContent).toContain('D2-000001 · Pedro Santos');
     expect(el.textContent).not.toContain('D2-000002 · Pedro Santos');
+    // No reason, no delete.
+    const yes = Array.from(el.querySelectorAll('button')).find((x) => x.textContent?.trim() === 'Yes, delete') as HTMLButtonElement;
+    expect(yes.disabled).toBe(true);
+    expect(el.textContent).toContain('Type why first.');
+    await type('Typed twice');
     await press('Yes, delete');
     expect(el.textContent).toContain('Deleted 1.');
-    expect(state().purchase.find((p) => p.id === b.p1)!.voidedAt).not.toBeNull();
-    expect(state().purchase.find((p) => p.id === b.p2)!.voidedAt).toBeNull();
-    expect(state().purchase.find((p) => p.id === b.p1)!.voidReason).toBe('Deleted by the owner');
+    // Gone from the books for good; only the deletion log keeps a note of it.
+    expect(state().purchase.find((p) => p.id === b.p1)).toBeUndefined();
+    expect(state().purchase.find((p) => p.id === b.p2)).toBeDefined();
+    expect(state().deletion_log).toHaveLength(1);
+    expect(state().deletion_log[0]).toMatchObject({ tableName: 'purchase', reason: 'Typed twice', deletedBy: OWNER.userId });
     // The ₱22,500 the manager paid comes back to the manager's cash.
     expect(holderBalance(state().money_entry, MANAGER.userId)).toBe(managerCash + 22_500_00);
     await press('Done');
@@ -131,23 +139,44 @@ describe('owners delete chosen entries', () => {
 
   it('deletes a cash payback, which puts it back on the advance', async () => {
     const b = withEntries();
-    const { el, press, state, settle } = mount(ListPage, b.state, OWNER, { kind: 'cash' });
+    const { el, press, state, settle, type } = mount(ListPage, b.state, OWNER, { kind: 'cash' });
     await press('Select entries to delete');
     const rows = Array.from(el.querySelectorAll('ul.rows li'));
     const payRow = rows.find((li) => li.textContent?.includes('+₱300.00'))!;
     (payRow.querySelector('.pick-box') as HTMLInputElement).click();
     await settle();
     await press('Delete 1 selected');
+    await type('Not paid yet');
     await press('Yes, delete');
     expect(advanceBalances(state(), new Date().toISOString())[0]!.balanceCents).toBe(1_000_00);
+  });
+
+  it('deletes trucking paid at loading on its own, which puts the money back in the truck’s profit', async () => {
+    const b = withEntries();
+    const buyer = applyCommand(b.state, { id: 'cmd-pb-buyer', type: 'add_buyer', at: new Date(Date.now() - 1700_000).toISOString(), payload: { name: 'Mill A' } }, OWNER, null) as any;
+    b.state = applyChanges(b.state, buyer.changes);
+    const load = applyCommand(b.state, { id: 'cmd-pb-load', type: 'delivery_load', at: new Date(Date.now() - 1600_000).toISOString(), payload: { ticketNo: 'D1-000009', buyerId: 'cmd-pb-buyer', loadedKg: 500, haulingCents: 2_000_00 } }, OWNER, null) as any;
+    b.state = applyChanges(b.state, load.changes);
+    const { el, press, state, settle, type } = mount(ListPage, b.state, OWNER, { kind: 'cash' });
+    await press('Select entries to delete');
+    const row = Array.from(el.querySelectorAll('ul.rows li')).find((li) => li.textContent?.includes('−₱2,000.00'))!;
+    (row.querySelector('.pick-box') as HTMLInputElement).click();
+    await settle();
+    await press('Delete 1 selected');
+    await type('Trucking was free');
+    await press('Yes, delete');
+    expect(el.textContent).toContain('Deleted 1.');
+    expect(state().delivery[0]!.haulingCents).toBe(0);
+    expect(state().money_entry.some((e) => e.category === 'hauling')).toBe(false);
   });
 
   it('is not offered to the manager, and owners see what was deleted, by whom and why', async () => {
     const b = withEntries();
     const mgr = mount(ListPage, b.state, MANAGER, { kind: 'purchases' });
     expect(Array.from(mgr.el.querySelectorAll('button')).some((x) => x.textContent?.includes('Select entries to delete'))).toBe(false);
+    expect(Array.from(mgr.el.querySelectorAll('button')).some((x) => /mistake/i.test(x.textContent ?? ''))).toBe(false);
     TestBed.resetTestingModule();
-    const r = applyCommand(b.state, { id: 'cmd-pb-del', type: 'void', at: new Date().toISOString(), payload: { target: 'purchase', targetId: b.p1, reason: 'wrong farmer' } }, OWNER, null) as any;
+    const r = applyCommand(b.state, { id: 'cmd-pb-del', type: 'erase', at: new Date().toISOString(), payload: { target: 'purchase', targetId: b.p1, reason: 'wrong farmer' } }, OWNER, null) as any;
     const s = applyChanges(b.state, r.changes);
     const log = mount(ListPage, s, OWNER, { kind: 'deleted' });
     expect(log.el.textContent).toContain('Purchase · D2-000001 · Pedro Santos');
