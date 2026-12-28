@@ -1,0 +1,8 @@
+{
+  "name": "@copra/pages",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "deploy": "wrangler pages deploy --force --project-name copramonitoring --branch main --commit-dirty=true"
+  }
+}

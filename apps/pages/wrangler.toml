@@ -1,0 +1,15 @@
+# Cloudflare Pages project: https://copramonitoring.pages.dev
+#   /api/*      → Pages Function (functions/api/[[path]].ts) running the API in apps/api
+#   everything  → the built Angular app (Pages serves index.html for app routes)
+#
+# Deploy from the repo root:  npm run deploy
+# The D1 database id is the real one; migrations live in apps/api/migrations
+# and are applied with `npm run db:migrate:remote -w @copra/api`.
+name = "copramonitoring"
+pages_build_output_dir = "../web/dist/web/browser"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "copramonitoring"
+database_id = "5c30d308-beca-46a1-9695-950d3669eafc"
