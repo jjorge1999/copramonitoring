@@ -877,6 +877,15 @@ export const DICT = {
   'farm.purchases': ['Purchases', 'Mga bili', 'Mga palit'],
   'farm.advances': ['Advances', 'Mga bale', 'Mga bale'],
   'farm.adv_line': ['{date}: {amount} + {interest} interest, paid {paid}, owes {owed}', '{date}: {amount} + {interest} interes, bayad {paid}, utang {owed}', '{date}: {amount} + {interest} interes, bayad {paid}, utang {owed}'],
+  'pb.title': ['Paid back in cash', 'Bayad na cash', 'Bayad og cash'],
+  'pb.btn': ['Paid back', 'Nagbayad', 'Nagbayad'],
+  'pb.owes': ['{name} still owes {amount}.', 'May utang pa si {name} na {amount}.', 'Naa pay utang si {name} nga {amount}.'],
+  'pb.how_much': ['How much did {name} pay back?', 'Magkano ang ibinayad ni {name}?', 'Pila ang gibayad ni {name}?'],
+  'pb.too_much': ['That is more than {amount}, which is all that is owed.', 'Mas malaki iyan sa {amount}, ang buong utang.', 'Mas dako na sa {amount}, ang tibuok utang.'],
+  'pb.readback': ['{name} paid back {amount} in cash.', 'Nagbayad si {name} ng {amount} na cash.', 'Nagbayad si {name} og {amount} nga cash.'],
+  'pb.still_owed': ['Still owed after this', 'Natitirang utang', 'Nabilin nga utang'],
+  'pb.all_paid': ['Fully paid', 'Bayad na lahat', 'Bayad na tanan'],
+  'pb.nothing': ['Nothing is owed on this advance.', 'Wala nang utang sa bale na ito.', 'Wala nay utang sa kini nga bale.'],
 
   // phase 4: weekly summary, cash with each person, large costs, PCA
   'alert.cash_not_counted': ['{n} person(s) holding business cash have not counted it lately', '{n} may hawak na pera ang hindi pa nakabilang kamakailan', '{n} ka tawo nga naay kwarta sa negosyo ang wala pa makaihap bag-o lang'],
