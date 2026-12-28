@@ -34,7 +34,14 @@ This is **phase 1 (copra and money)**, **phase 2 (advances and loaders)** and **
 - **Margin per delivery** (tap a delivery in the list): our kilos against the buyer's, what moisture explains, money received, copra cost, trucking, and the loaders who loaded that truck. Each loader's day pay is shared across the trucks they marked done on the tablet that day. The health indicators use this margin too.
 - **Farmers and statements** (More → Farmers): each farmer's kilos, amounts, cash paid, advances taken off and still owed (with interest), for this month, last month or all time, printable.
 
-Not yet (per the plan): lots per bodega (waiting on how many bodegas there are), receipt photos (R2), loader photos on the tablet, weekly owners' summary and other phase 4 reports, push or text alerts.
+Not yet (per the plan): lots per bodega (waiting on how many bodegas there are), receipt photos (R2), loader photos on the tablet, push or text alerts.
+
+## What phase 4 adds
+
+- **This week** (owners, More → This week): the pay week on one page beside the week before: copra bought and its cost per kilo, trucks loaded and paid, what the settled trucks made, weight lost to drying and counts, loader days and pay, hauling, advances and interest, cash and stock at the end. Printable.
+- **Cash each person holds**: what the entries say each person has, when they last counted it and by how much it was off. Owners are told when the manager holds cash and has not counted it for more than 2 days (Settings; 0 turns it off).
+- **Large costs**: owners are told of any cost of ₱5,000 or more (Settings; 0 turns it off) made by someone else in the last 7 days.
+- **Monthly report for PCA** (owners, More): purchases, kilos, average moisture and price, sales per buyer, stock at the start and end of the month. The registration number is written on the printout by hand. Check the figures against the form PCA actually gives you.
 
 ## Layout
 

@@ -293,6 +293,10 @@ export const SETTING_DEFAULTS = {
   default_daily_cents: 0,
   /** First day of the pay week: 1 = Monday … 7 = Sunday. */
   pay_week_start: 1,
+  /** A cost at or above this (centavos) is flagged to the owners; 0 turns the alert off. Default ₱5,000. */
+  large_expense_cents: 500000,
+  /** Days a manager may hold business cash without a cash count before owners are told; 0 turns it off. */
+  cash_count_days: 2,
 } as const;
 export type SettingKey = keyof typeof SETTING_DEFAULTS;
 

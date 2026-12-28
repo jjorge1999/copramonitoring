@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { COLUMNS, runChecks, toSnake, type State, type TableName } from '@copra/core';
+import { COLUMNS, alerts, manilaDate, runChecks, setting, toSnake, weekStartFor, weeklySummary, type State, type TableName } from '@copra/core';
 import worker, { type Env } from '../src/index.ts';
 import { D1Shim } from './d1-shim.ts';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -327,5 +327,34 @@ describe('phase 3: drying, stock counts and statements', () => {
     const t = (await call('GET', '/api/state', { token: tablet.token })).data.state as State;
     expect(t.drying).toEqual([]);
     expect(t.stock_count).toEqual([]);
+  });
+});
+
+describe('phase 4: weekly summary and alerts', () => {
+  it('keeps the new settings and flags a large cost to the owners', async () => {
+    const nanay = await person('Nanay', 'owner');
+    const mgr = await person('Manager', 'manager');
+    const r1 = await call('POST', '/api/commands', {
+      token: nanay.token,
+      body: {
+        commands: [
+          cmd('cash_in', { category: 'capital_in', amountCents: 100_000_00 }),
+          cmd('set_setting', { key: 'large_expense_cents', value: 2_000_00 }),
+          cmd('set_setting', { key: 'cash_count_days', value: 3 }),
+          cmd('cash_out', { category: 'give_cash', amountCents: 10_000_00, toHolder: mgr.id }),
+        ],
+      },
+    });
+    expect(r1.data.results.map((r: any) => r.error ?? 'ok')).toEqual(['ok', 'ok', 'ok', 'ok']);
+    const r2 = await call('POST', '/api/commands', { token: mgr.token, body: { commands: [cmd('cash_out', { category: 'supplies', amountCents: 2_500_00, note: 'sacks' })] } });
+    expect(r2.data.results[0].ok).toBe(true);
+    const s = (await call('GET', '/api/state', { token: nanay.token })).data.state as State;
+    expect(setting(s, 'large_expense_cents')).toBe(2_000_00);
+    expect(setting(s, 'cash_count_days')).toBe(3);
+    const now = new Date().toISOString();
+    expect(alerts(s, now, { id: nanay.id, role: 'owner' }).filter((a) => a.kind === 'large_expense').map((a) => a.amount)).toEqual([2_500_00]);
+    const week = weeklySummary(s, weekStartFor(manilaDate(now), setting(s, 'pay_week_start')), now);
+    expect(week.expensesByCategory).toEqual([{ category: 'supplies', cents: 2_500_00 }]);
+    expect(week.cashEndCents).toBe(97_500_00);
   });
 });

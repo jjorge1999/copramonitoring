@@ -51,6 +51,8 @@ export const routes: Routes = [
       { path: 'delivery/:id', loadComponent: () => import('./pages/delivery.page').then((m) => m.DeliveryPage) },
       { path: 'farmers', loadComponent: () => import('./pages/farmers.page').then((m) => m.FarmersPage) },
       { path: 'farmer/:id', loadComponent: () => import('./pages/farmers.page').then((m) => m.FarmerPage) },
+      { path: 'summary', canActivate: [ownerOnly], loadComponent: () => import('./pages/summary.page').then((m) => m.SummaryPage) },
+      { path: 'pca', canActivate: [ownerOnly], loadComponent: () => import('./pages/summary.page').then((m) => m.PcaPage) },
       { path: 'list/:kind', loadComponent: () => import('./pages/list.page').then((m) => m.ListPage) },
       { path: 'checks', loadComponent: () => import('./pages/checks.page').then((m) => m.ChecksPage) },
       { path: 'settings', loadComponent: () => import('./pages/settings.page').then((m) => m.SettingsPage) },

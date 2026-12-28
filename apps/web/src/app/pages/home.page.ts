@@ -25,6 +25,8 @@ const ALERT_LINK: Record<AlertKind, string> = {
   delivery_to_settle: '/deliver',
   time_out_missing: '/loaders',
   stock_count_off: '/bodega',
+  cash_not_counted: '/count',
+  large_expense: '/summary',
 };
 
 @Component({

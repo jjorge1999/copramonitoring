@@ -585,3 +585,31 @@ dl {
 .tablet .manager-link {
   margin-top: 2rem;
 }
+
+/* Weekly summary: this week beside the week before. */
+table.sum {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.5rem 0 1rem;
+}
+table.sum th,
+table.sum td {
+  padding: 0.35rem 0.25rem;
+  border-bottom: 1px solid #eee;
+  text-align: right;
+  vertical-align: top;
+}
+table.sum th[scope='row'] {
+  text-align: left;
+  font-weight: 400;
+}
+table.sum td:nth-child(2) {
+  font-weight: 700;
+}
+table.sum td:nth-child(3) {
+  color: #666;
+}
+table.sum tr.strong {
+  font-size: 1.15rem;
+  font-weight: 800;
+}

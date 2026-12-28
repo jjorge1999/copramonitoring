@@ -12,6 +12,7 @@ import { TopBar } from '../ui/ui';
     <app-top [title]="'home.more' | t" />
     <main class="page">
       @if (session.isOwner()) {
+        <a class="btn big" routerLink="/summary">{{ 'sum.title' | t }}</a>
         <a class="btn big" routerLink="/approvals">{{ 'appr.title' | t }} @if (pending()) { ({{ pending() }}) }</a>
       }
       <a class="btn big" routerLink="/price">{{ 'more.price' | t }}</a>
@@ -31,6 +32,7 @@ import { TopBar } from '../ui/ui';
       <a class="btn big" routerLink="/list/advances">{{ 'list.advances' | t }}</a>
       @if (session.isOwner()) {
         <a class="btn big" routerLink="/list/health">{{ 'list.health' | t }}</a>
+        <a class="btn big" routerLink="/pca">{{ 'pca.title' | t }}</a>
       }
       <a class="btn big" routerLink="/checks">{{ 'checks.title' | t }}</a>
       <a class="btn big" routerLink="/settings">{{ 'more.settings' | t }}</a>
