@@ -4,25 +4,41 @@ import { SessionService } from './core/session.service';
 import { phoneBackStepsBack } from './ui/back';
 
 /** Set up and unlocked, or sent to the right first step. */
-const signedIn: CanActivateFn = () => {
+export const signedIn: CanActivateFn = async () => {
   const s = inject(SessionService);
   const router = inject(Router);
+  await s.whenReady;
   if (s.device() && s.isSite()) return router.parseUrl('/tablet');
-  if (!s.device() || !s.hasPin()) return router.parseUrl('/welcome');
+  // A visitor whose phone isn't set up sees what the app is first; a half-set-up phone goes on to its PIN.
+  if (!s.device()) return router.parseUrl('/intro');
+  if (!s.hasPin()) return router.parseUrl('/welcome');
   if (!s.unlocked()) return router.parseUrl('/lock');
   return true;
 };
 
 /** The shared site tablet: set up by Jomz, shows only the loader screens, no phone PIN. */
-const siteTablet: CanActivateFn = () => {
+const siteTablet: CanActivateFn = async () => {
   const s = inject(SessionService);
-  if (!s.device()) return inject(Router).parseUrl('/welcome');
-  return s.isSite() ? true : inject(Router).parseUrl('/');
+  const router = inject(Router);
+  await s.whenReady;
+  if (!s.device()) return router.parseUrl('/intro');
+  return s.isSite() ? true : router.parseUrl('/');
 };
 
-const ownerOnly: CanActivateFn = () => {
+const ownerOnly: CanActivateFn = async () => {
   const s = inject(SessionService);
-  return s.isOwner() ? true : inject(Router).parseUrl('/');
+  const router = inject(Router);
+  await s.whenReady;
+  return s.isOwner() ? true : router.parseUrl('/');
+};
+
+/** The setup screens are for a phone that isn't set up yet; a set-up phone goes into the app. */
+export const notSetUp: CanActivateFn = async () => {
+  const s = inject(SessionService);
+  const router = inject(Router);
+  await s.whenReady;
+  if (s.device() && s.isSite()) return router.parseUrl('/tablet');
+  return s.device() && s.hasPin() ? router.parseUrl('/') : true;
 };
 
 /** Every screen: the phone's Back steps back inside a screen that is part-way through. */
@@ -31,7 +47,8 @@ function withPhoneBack(list: Routes): Routes {
 }
 
 export const routes: Routes = [
-  { path: 'welcome', loadComponent: () => import('./pages/welcome.page').then((m) => m.WelcomePage) },
+  { path: 'intro', loadComponent: () => import('./pages/intro.page').then((m) => m.IntroPage) },
+  { path: 'welcome', canActivate: [notSetUp], loadComponent: () => import('./pages/welcome.page').then((m) => m.WelcomePage) },
   { path: 'lock', loadComponent: () => import('./pages/lock.page').then((m) => m.LockPage) },
   { path: 'setup', canDeactivate: [phoneBackStepsBack], loadComponent: () => import('./pages/setup.page').then((m) => m.SetupPage) },
   { path: 'tablet', canActivate: [siteTablet], loadComponent: () => import('./pages/tablet.page').then((m) => m.TabletPage) },
@@ -60,6 +77,7 @@ export const routes: Routes = [
       { path: 'summary', canActivate: [ownerOnly], loadComponent: () => import('./pages/summary.page').then((m) => m.SummaryPage) },
       { path: 'pca', canActivate: [ownerOnly], loadComponent: () => import('./pages/summary.page').then((m) => m.PcaPage) },
       { path: 'list/:kind', loadComponent: () => import('./pages/list.page').then((m) => m.ListPage) },
+      { path: 'whats-new', loadComponent: () => import('./pages/whats-new.page').then((m) => m.WhatsNewPage) },
       { path: 'checks', loadComponent: () => import('./pages/checks.page').then((m) => m.ChecksPage) },
       { path: 'settings', loadComponent: () => import('./pages/settings.page').then((m) => m.SettingsPage) },
       { path: 'receipt/:kind/:id', loadComponent: () => import('./pages/receipt.page').then((m) => m.ReceiptPage) },

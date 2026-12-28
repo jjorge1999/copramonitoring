@@ -48,6 +48,9 @@
   --s5: 1.2rem;
   --s6: 1.6rem;
 
+  /* page width: a phone column first; wider on an iPad and a computer, never edge to edge */
+  --page-max: 560px;
+
   /* type scale (17 · 20 · 23 · 27 · 35 · 48 px) */
   --t-sm: 0.85rem;
   --t-base: 1rem;
@@ -88,6 +91,36 @@ textarea,
 label,
 [role='button'] {
   touch-action: manipulation;
+}
+/* Feel like an installed app: no pull-to-refresh or rubber-band bounce, no
+   grey flash on tap, and buttons, cards and bars can't be selected or
+   long-pressed into a copy menu. Text in fields and plain text stays selectable. */
+html,
+body {
+  overscroll-behavior: none;
+  /* One finger scrolls; two fingers don't zoom (the owners asked for no zoom).
+     Buttons and fields below use manipulation, which inside this is the same. */
+  touch-action: pan-x pan-y;
+}
+.btn,
+.pick,
+.chip,
+.tile,
+.top,
+.actions,
+.loader-tile,
+.pin-pad,
+nav,
+button,
+a {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+input,
+textarea {
+  -webkit-user-select: text;
+  user-select: text;
 }
 /* iPhones zoom into any field whose text is under 16px; keep every field at 16px or more. */
 input,
@@ -135,12 +168,148 @@ a {
 }
 
 .page {
-  max-width: 560px;
+  max-width: var(--page-max);
   margin: 0 auto;
   padding: var(--s4) var(--s4) var(--s6);
   display: flex;
   flex-direction: column;
   gap: var(--s4);
+}
+
+/* ---- wide screens --------------------------------------------------------
+   Phone: one column, as before.
+   iPad upright (760-999px): lists, dashboard and tablet use the whole width.
+   iPad sideways and computers (1000px up): a side menu on the left, a bar
+   across the top, and the page uses the room beside the menu. Form screens
+   keep a readable width so one question still reads as one. */
+@media (min-width: 760px) {
+  body:has(.page.wide) {
+    --page-max: 960px;
+  }
+}
+.rail {
+  display: none;
+}
+@media (min-width: 1000px) {
+  .shell.with-rail {
+    display: grid;
+    grid-template-columns: 15rem minmax(0, 1fr);
+    min-height: 100dvh;
+  }
+  .shell.with-rail .shell-main {
+    min-width: 0;
+    --page-max: 720px;
+  }
+  .shell.with-rail .shell-main:has(.page.wide) {
+    --page-max: 1240px;
+  }
+  .rail {
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: var(--s4) var(--s3) var(--s4) max(var(--s3), env(safe-area-inset-left));
+    background: var(--surface);
+    border-right: 1px solid var(--line);
+  }
+}
+@media print {
+  .rail {
+    display: none !important;
+  }
+  .shell.with-rail {
+    display: block;
+  }
+}
+/* The home screen's extra room: on an iPad or a computer. Phones are unchanged. */
+.home-more-room {
+  display: none;
+}
+@media (min-width: 760px) {
+  .home-more-room {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--s4);
+    align-items: stretch;
+  }
+  .home-more-room .card > .btn {
+    margin-top: auto;
+  }
+}
+@media (min-width: 1000px) {
+  /* The side menu already has More. */
+  .with-rail .home-more {
+    display: none;
+  }
+}
+.rows.flat {
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+.rail-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3) var(--s4);
+  font-size: var(--t-lg);
+  font-weight: 800;
+  color: var(--ink);
+  text-decoration: none;
+}
+.rail-brand img {
+  border-radius: 10px;
+}
+.rail-group {
+  margin: var(--s4) var(--s3) var(--s1);
+  font-size: var(--t-sm);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.rail-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--tap);
+  padding: 0 var(--s3);
+  border-radius: var(--r-md, 12px);
+  font-weight: 650;
+  color: var(--ink);
+  text-decoration: none;
+}
+.rail-link:hover {
+  background: var(--surface-2);
+}
+.rail-link.on {
+  background: var(--green);
+  color: #fff;
+}
+.rail-count {
+  min-width: 1.6rem;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  background: var(--amber);
+  color: #fff;
+  font-size: var(--t-sm);
+  text-align: center;
+}
+.rail-who {
+  margin: auto var(--s3) 0;
+  padding-top: var(--s4);
+  color: var(--muted);
+  font-size: var(--t-sm);
+}
+
+/* No lone card leaving a hole: in any two-a-row grid, an odd last card fills the row. */
+.actions > :last-child:nth-child(odd),
+.yes-no > :last-child:nth-child(odd),
+.sigs > :last-child:nth-child(odd) {
+  grid-column: 1 / -1;
 }
 
 .loading {
@@ -172,7 +341,8 @@ a {
   align-items: center;
   gap: var(--s3);
   min-height: 3.6rem;
-  padding: var(--s2) var(--s4);
+  /* The bar spans the screen; its contents line up with the page column below. */
+  padding: var(--s2) max(var(--s4), calc((100% - var(--page-max)) / 2 + var(--s4)));
   background: rgba(245, 244, 240, 0.95);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
@@ -585,20 +755,31 @@ dl {
 }
 .tiles {
   display: grid;
-  /* minmax(0, 1fr): a long number never widens its column; it shrinks to fit instead. */
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  grid-auto-flow: row dense;
+  /* An even grid: two cards a row on a phone, four on an iPad or a computer,
+     every card the same size, every number the same size (see ui/fit.ts). */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--s3);
 }
-/* A number too long for half a row (millions) gets the whole row, still in full. */
-.tile.fit-wide {
-  grid-column: 1 / -1;
+/* When the longest number would be too small for half a row, every card takes
+   a whole row, so the cards stay even. */
+.tiles.fit-stack {
+  grid-template-columns: minmax(0, 1fr);
 }
-/* The label sits above its number, so the eye reads "what" then "how much". */
+@media (min-width: 760px) {
+  .tiles {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .tiles.fit-stack {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+/* The label sits above its number, so the eye reads "what" then "how much".
+   Every card in a row is the same height, and the numbers sit on one line at
+   the bottom, even when a label takes two lines. */
 .tile {
   display: flex;
   flex-direction: column-reverse;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: var(--s1);
   min-height: 5rem;
   padding: var(--s4);
@@ -685,6 +866,12 @@ td[class*='tone-'] {
   grid-template-columns: 1fr 1fr;
   gap: var(--s3);
 }
+/* Four actions sit in one row on an iPad or a computer. */
+@media (min-width: 760px) {
+  .page.wide .actions:has(> :nth-child(4):last-child) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
 .action {
   position: relative;
   min-height: 6.4rem;
@@ -767,6 +954,17 @@ td[class*='tone-'] {
 .rows li:last-child {
   border-bottom: 0;
 }
+/* On a computer a long list reads in two columns instead of one thin stretched one. */
+@media (min-width: 1100px) {
+  .page.wide .rows {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--s6);
+  }
+  .page.wide .rows li:nth-last-child(2):nth-child(odd) {
+    border-bottom: 0;
+  }
+}
 .rows li.voided,
 .device.voided {
   opacity: 0.55;
@@ -777,6 +975,10 @@ td[class*='tone-'] {
 }
 .rows li.warnrow {
   color: var(--amber);
+}
+.row-main strong {
+  /* An amount stays on one line. */
+  white-space: nowrap;
 }
 .row-main {
   display: flex;
@@ -1072,4 +1274,141 @@ table.sum tr.strong {
   .tile:active {
     transform: none !important;
   }
+}
+
+/* ---- install steps ---------------------------------------------------- */
+.steps {
+  margin: 0;
+  padding-left: 1.4em;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+
+/* ---- introduction page (for visitors whose phone isn't set up) ---------- */
+.intro {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 0 var(--s4) var(--s6);
+}
+.intro-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: var(--s4) 0;
+}
+.intro-bar .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  font-weight: 800;
+  font-size: var(--t-lg);
+}
+.intro-bar .brand img {
+  border-radius: 8px;
+}
+.hero {
+  text-align: center;
+  padding: var(--s6) 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s4);
+}
+.hero-icon {
+  border-radius: 26px;
+  box-shadow: 0 12px 30px rgba(30, 107, 60, 0.25);
+}
+.hero h1 {
+  font-size: clamp(1.8rem, 6vw, 3rem);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  max-width: 18ch;
+  margin: 0;
+}
+.hero .lead {
+  font-size: var(--t-md);
+  color: var(--muted);
+  max-width: 36rem;
+  margin: 0;
+}
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s3);
+  width: 100%;
+  max-width: 34rem;
+}
+.hero-actions .btn {
+  flex: 1 1 14rem;
+}
+.intro-section {
+  padding: var(--s5) 0;
+  border-top: 1px solid var(--line);
+}
+.intro-section h2 {
+  margin: 0 0 var(--s4);
+}
+.features {
+  display: grid;
+  /* Six features: one a row on a phone, two on an iPad, three on a computer. Never a gap. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s3);
+}
+@media (min-width: 600px) {
+  .features {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1000px) {
+  .features {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.feature {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  padding: var(--s4);
+  box-shadow: inset 4px 0 0 var(--green);
+}
+.feature h3 {
+  margin: 0 0 var(--s2);
+  font-size: var(--t-md);
+}
+.feature p {
+  margin: 0;
+  color: var(--muted);
+}
+.start {
+  margin: 0;
+  padding-left: 1.4em;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  max-width: 40rem;
+}
+#install .card {
+  max-width: 34rem;
+}
+.intro-foot {
+  border-top: 1px solid var(--line);
+  padding-top: var(--s4);
+  color: var(--muted);
+  font-size: var(--t-sm);
+}
+
+.news {
+  margin: 0;
+  padding-left: 1.2em;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.news-note {
+  border-color: var(--green);
+  box-shadow: inset 4px 0 0 var(--green), var(--shadow);
 }

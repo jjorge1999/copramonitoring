@@ -1,6 +1,6 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { alerts, bigNumbers, buyPriceAt, holderBalance, live, manilaDate, runChecks, stockSummary, type AlertKind } from '@copra/core';
+import { alerts, bigNumbers, buyPriceAt, holderBalance, live, manilaDate, runChecks, setting, stockSummary, weekStartFor, weeklySummary, type AlertKind } from '@copra/core';
 import { BooksService } from '../core/books.service';
 import type { Key } from '../core/dict';
 import { dateTime, kg, perKg, pesos, weight } from '../core/format';
@@ -8,6 +8,8 @@ import { I18n, TPipe } from '../core/i18n';
 import { SessionService } from '../core/session.service';
 import { nameOf } from '../core/names';
 import { TONE_MARK, signTone, type Tone } from '../ui/ui';
+import { NEWS_SEEN_KEY, newsVersion } from '../core/whats-new';
+import { loadNews } from './whats-new.page';
 import { FitText } from '../ui/fit';
 
 interface Tile {
@@ -36,7 +38,7 @@ const ALERT_LINK: Record<AlertKind, string> = {
   selector: 'app-home',
   imports: [TPipe, RouterLink, FitText],
   template: `
-    <main class="page home">
+    <main class="page home wide">
       <p class="who">
         {{ session.me()?.name }} ·
         @if (books.outbox().length) {
@@ -49,9 +51,24 @@ const ALERT_LINK: Record<AlertKind, string> = {
         }
       </p>
 
-      <section class="tiles">
+      @if (news(); as n) {
+        <!-- Once after an update: what changed, closed with one OK. -->
+        <section class="card news-note">
+          <p class="sentence">{{ 'news.note' | t }}</p>
+          <ul class="news">
+            @for (i of n.items; track i) {
+              <li><strong>{{ i }}</strong></li>
+            }
+          </ul>
+          <div class="yes-no">
+            <a class="btn" routerLink="/whats-new" (click)="seenNews()">{{ 'news.more' | t }}</a>
+            <button type="button" class="btn yes" (click)="seenNews()">{{ 'common.ok' | t }}</button>
+          </div>
+        </section>
+      }
+      <section class="tiles" data-fit-group>
         @for (tile of tiles(); track tile.label) {
-          <a class="tile" data-fit-wide [class]="tile.tone ? 'tile tone-' + tile.tone : 'tile'" [routerLink]="tile.link">
+          <a class="tile" [class]="tile.tone ? 'tile tone-' + tile.tone : 'tile'" [routerLink]="tile.link">
             <span class="tile-value" [appFit]="tile.value">@if (tile.tone) {<span class="cue" aria-hidden="true">{{ mark[tile.tone] }}</span>}{{ tile.value }}</span>
             <span class="tile-label">{{ tile.label | t }}</span>
           </a>
@@ -75,18 +92,96 @@ const ALERT_LINK: Record<AlertKind, string> = {
         <a class="action advance" routerLink="/advance">{{ 'home.advance' | t }}</a>
       </nav>
 
+      <!-- On an iPad held sideways or a computer, the room below shows this week and the latest buying. -->
+      <section class="home-more-room">
+        <div class="card">
+          <h2>{{ 'sum.title' | t }}</h2>
+          <dl class="readback">
+            @for (l of week(); track l.label) {
+              <div class="line"><dt>{{ l.label | t }}</dt><dd>{{ l.value }}</dd></div>
+            }
+          </dl>
+          @if (session.isOwner()) {
+            <a class="btn" routerLink="/summary">{{ 'home.see_week' | t }}</a>
+          }
+        </div>
+        <div class="card">
+          <h2>{{ 'home.latest' | t }}</h2>
+          @if (latest().length) {
+            <ul class="rows flat">
+              @for (r of latest(); track r.id) {
+                <li>
+                  <div class="row-main"><span>{{ r.main }}</span><strong>{{ r.side }}</strong></div>
+                  <small>{{ r.sub }}</small>
+                </li>
+              }
+            </ul>
+          } @else {
+            <p class="muted">{{ 'home.latest_none' | t }}</p>
+            <a class="btn" routerLink="/buy">{{ 'home.buy' | t }}</a>
+          }
+          @if (latest().length) {
+            <a class="btn" routerLink="/list/purchases">{{ 'home.see_all' | t }}</a>
+          }
+        </div>
+      </section>
+
       <a class="check-line" [class.bad]="!checksOk()" routerLink="/checks">{{ (checksOk() ? 'home.checks_ok' : 'home.checks_bad') | t }}</a>
-      <a class="btn big" routerLink="/more">{{ 'home.more' | t }}</a>
+      <a class="btn big home-more" routerLink="/more">{{ 'home.more' | t }}</a>
     </main>
   `,
 })
 export class HomePage {
+  /** The newest What's new section, shown once per change. */
+  readonly news = signal<{ version: string; items: string[] } | null>(null);
+  private readonly loadNewsNote = loadNews().then((s) => {
+    if (!s) return;
+    const version = newsVersion(s);
+    if (!version || localStorage.getItem(NEWS_SEEN_KEY) === version) return;
+    const first = s.find((x) => x.items.length)!;
+    this.news.set({ version, items: first.items.slice(0, 4).map((i) => i.lead || i.text) });
+  });
+
+  seenNews() {
+    const n = this.news();
+    if (n) localStorage.setItem(NEWS_SEEN_KEY, n.version);
+    this.news.set(null);
+  }
+
   readonly books = inject(BooksService);
   readonly session = inject(SessionService);
   private i18n = inject(I18n);
 
   readonly mark = TONE_MARK;
   readonly lastSync = computed(() => (this.books.lastSync() ? dateTime(this.books.lastSync()!) : ''));
+
+  /** A few of this week's numbers, for the room on a wide screen. Owners see money; the manager sees the work. */
+  readonly week = computed<{ label: Key; value: string }[]>(() => {
+    const st = this.books.state();
+    const now = new Date().toISOString();
+    const w = weeklySummary(st, weekStartFor(manilaDate(now), setting(st, 'pay_week_start')), now);
+    const common = [
+      { label: 'sum.bought' as Key, value: weight(w.boughtG) },
+      { label: 'sum.loaded' as Key, value: `${w.deliveriesLoaded} · ${weight(w.loadedG)}` },
+      { label: 'sum.loader_days' as Key, value: String(w.loaderDays) },
+    ];
+    if (!this.session.isOwner()) return common;
+    return [
+      ...common,
+      { label: 'sum.paid_farmers' as Key, value: pesos(w.paidFarmersCents) },
+      { label: 'sum.received' as Key, value: pesos(w.receivedCents) },
+      { label: 'sum.margin' as Key, value: pesos(w.marginCents) },
+    ];
+  });
+
+  /** The latest buying tickets, newest first. */
+  readonly latest = computed(() => {
+    const s = this.books.state();
+    return live(s.purchase)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 5)
+      .map((p) => ({ id: p.id, main: `${p.ticketNo} · ${nameOf(s, p.farmerId)}`, side: weight(p.grossG), sub: `${dateTime(p.createdAt)} · ${pesos(p.amountCents)}` }));
+  });
 
   readonly tiles = computed<Tile[]>(() => {
     const s = this.books.state();

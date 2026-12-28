@@ -25,7 +25,7 @@ interface Line {
   imports: [TPipe, TopBar, RouterLink, FitText],
   template: `
     <app-top [title]="'sum.title' | t" />
-    <main class="page">
+    <main class="page wide">
       <div class="langs no-print">
         <button type="button" class="chip" (click)="offset.set(offset() - 1)">{{ 'sum.prev' | t }}</button>
         <button type="button" class="chip" [disabled]="offset() >= 0" (click)="offset.set(offset() + 1)">{{ 'sum.next' | t }}</button>

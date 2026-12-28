@@ -50,6 +50,23 @@ jobs:
           npm test
           npm run build:web
 
+      # The Android app, when it has been built (android.yml): served at /copra.apk,
+      # with /.well-known/assetlinks.json so Android opens the site with no browser bar.
+      - name: Add the Android app, if built
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          out=apps/web/dist/web/browser
+          if gh release download android-latest -p copra.apk -p assetlinks.json -D /tmp/android 2>/dev/null; then
+            mkdir -p "$out/.well-known"
+            cp /tmp/android/copra.apk "$out/copra.apk"
+            cp /tmp/android/assetlinks.json "$out/.well-known/assetlinks.json"
+            echo "Android app added."
+          else
+            echo "No Android app built yet."
+          fi
+
       - name: Apply database migrations
         if: steps.secrets.outputs.ready == 'true'
         run: npm run db:migrate:remote -w @copra/api

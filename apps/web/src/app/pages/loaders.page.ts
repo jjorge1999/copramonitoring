@@ -24,7 +24,7 @@ const TAPS: TimeType[] = ['in', 'lunch', 'break', 'back', 'out'];
   imports: [TPipe, TopBar, PickList, ReadBack, NumberInput, RouterLink],
   template: `
     <app-top [title]="'more.loaders' | t" [back]="mode() === 'list' ? null : backFn" />
-    <main class="page">
+    <main class="page wide">
       @switch (mode()) {
         @case ('list') {
           <p class="hint">{{ date(today()) }}</p>

@@ -145,6 +145,29 @@ describe('staying signed in on the setup screen', () => {
     expect(rows[0]!.token_hash).not.toBe(s.data.token);
   });
 
+  it('makes a network wait after 20 wrong admin keys or sessions in an hour, even with the right key', async () => {
+    const wrong = (ip: string) =>
+      worker.fetch(new Request('https://api.test/api/admin/users', { headers: { 'x-admin-key': 'not-the-key-0000000000', 'cf-connecting-ip': ip } }), env);
+    for (let i = 0; i < 20; i++) expect((await wrong('6.6.6.6')).status).toBe(401);
+    expect((await wrong('6.6.6.6')).status).toBe(429);
+    expect((await call('GET', '/api/admin/users', { admin: true, ip: '6.6.6.6' })).status).toBe(429);
+    expect((await call('POST', '/api/admin/session', { admin: true, ip: '6.6.6.6' })).status).toBe(429);
+    // Another network, and the right key, still work.
+    expect((await call('GET', '/api/admin/users', { admin: true, ip: '7.7.7.7' })).status).toBe(200);
+  });
+
+  it('builds every query from fixed names, with typed-in values only as bound parameters', () => {
+    const src = readFileSync(join(import.meta.dirname, '../src/index.ts'), 'utf8') + readFileSync(join(import.meta.dirname, '../src/db.ts'), 'utf8');
+    // Every \`...\${...}\` inside prepare() must use only fixed table and column names.
+    const built = [...src.matchAll(/prepare\(\s*`([^`]*)`/g)].map((m) => m[1]!).filter((q) => q.includes('${'));
+    for (const q of built) {
+      for (const [, expr] of q.matchAll(/\$\{([^}]*)\}/g)) {
+        expect(expr, q).toMatch(/^(t|ch\.table|cols[^]*|sets[^]*|conflict|key|toSnake\(f\)|c)$/);
+      }
+    }
+    expect(built.length).toBeGreaterThan(0);
+  });
+
   it('refuses a made-up, signed-out, expired or old-key session', async () => {
     expect((await withSession('GET', '/api/admin/users', 'x'.repeat(43))).status).toBe(401);
     const s = await call('POST', '/api/admin/session', { admin: true });

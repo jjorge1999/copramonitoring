@@ -1,0 +1,28 @@
+# What's new in Copra
+
+The newest changes first, in plain words.
+
+## December 28, evening
+- **No more picking a PIN again.** Opening the app sometimes asked you to pick a new PIN. Now it asks for your PIN once, or opens straight away.
+- **Even dashboard.** The cards are all the same size, and big amounts like ₱130,000.00 stay on one line. When millions come in, the cards line up one under another so every number stays easy to read.
+- **Feels like an app.** Tapping twice or pinching no longer zooms in, and pulling down no longer reloads the page. Scrolling works as before.
+- **What's new.** This list is now in the app: More, then What's new.
+- **iPad and computer.** With the iPad on its side, or on a computer, a menu runs down the left and the screen is used from edge to edge: the four big numbers in one row, then this week and the latest buying. Held upright, the iPad uses its whole width too. Phones stay the same.
+- **Safer.** The setup screen now stops anyone who keeps guessing its key, and the site tells browsers to run only Copra's own code.
+- **Install the app.** In More, tap **Install the app** (Android), or follow the steps for iPhone and iPad: Share, then Add to Home Screen. On iPhone, the home-screen app asks for a new setup code once; ask Jomz for one.
+- **A welcome page.** Someone who opens the site without a set-up phone first sees what Copra is and how to start.
+
+## December 28
+- **Tonnes.** Big weights show in tonnes, like 12.53 t, on the dashboard and This week. Buying and tickets stay in kilos.
+- **New icon.** A half coconut on green. To see it on an iPhone, remove the old icon and add the app to the home screen again.
+- **Fewer mistakes.** A quick second tap on Yes saves only once. Android's Back button goes back one step instead of losing what you typed. Declining a request asks once more. An entry that didn't go through says which one it was.
+- **Remove a farmer or worker.** Owners can remove a farmer from the farmer's page; owners and the manager can remove a worker. Their past records stay in every report, and you can bring them back. The app says why if someone can't be removed yet.
+- **One PIN after locking.** The PIN no longer has to be typed twice.
+- **Tablet sign-out.** On the tablet, tap Manager, type your PIN, then Sign out of this tablet.
+- **Manager hands over advances.** After an owner approves an advance and its interest, the manager takes the farmer's signature on the manager's phone.
+- **Sign out of this phone** is in More. Dashboard numbers have colours: green is good, red needs a look.
+- **Stay signed in.** The phone stays open for the day; Settings can make it lock sooner.
+- **New look.** Cleaner screens with bigger text.
+
+## Before that
+- Weekly summary, PCA report, sharing the week to the family chat, ticket printing, drying and copra counts, farmer statements, advances with signatures and interest, the loader tablet and the weekly pay sheet, and the first version: buying, deliveries, cash and the owners' dashboard.

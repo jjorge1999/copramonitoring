@@ -42,3 +42,6 @@ __screenshots__/
 # System files
 .DS_Store
 Thumbs.db
+
+# Copied from docs/WHATS-NEW.md by the build
+/public/WHATS-NEW.md

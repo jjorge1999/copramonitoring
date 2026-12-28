@@ -69,6 +69,13 @@ export function stillUnlocked(rec: UnlockRecord | null | undefined, now: number,
 @Injectable({ providedIn: 'root' })
 export class SessionService {
   readonly ready = signal(false);
+  private readyResolve!: () => void;
+  /**
+   * Resolves once the phone's saved setup and PIN have been read. The router's
+   * first navigation starts before that, so its guards wait for this; without
+   * it a set-up phone looked new on every app open and was sent to "Pick a PIN".
+   */
+  readonly whenReady: Promise<void> = new Promise((r) => (this.readyResolve = r));
   readonly device = signal<Device | null>(null);
   readonly hasPin = signal(false);
   readonly hasFingerprint = signal(false);
@@ -103,6 +110,7 @@ export class SessionService {
     });
     for (const ev of ['pointerdown', 'keydown'] as const) document.addEventListener(ev, () => void this.markSeen(false), { passive: true });
     this.ready.set(true);
+    this.readyResolve();
   }
 
   /** On coming back to the app: lock if it has been away too long. */

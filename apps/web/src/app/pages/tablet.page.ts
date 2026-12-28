@@ -78,7 +78,7 @@ function initials(name: string): string {
   selector: 'app-tablet',
   imports: [TPipe, PinPad, SignaturePad, NumberInput, ReadBack],
   template: `
-    <main class="page tablet" (pointerdown)="touch()">
+    <main class="page tablet wide" (pointerdown)="touch()">
       @switch (mode()) {
         @case ('home') {
           <p class="clock">{{ clock() }}</p>

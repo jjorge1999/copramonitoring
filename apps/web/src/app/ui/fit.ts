@@ -2,18 +2,23 @@ import { DestroyRef, Directive, ElementRef, afterRenderEffect, inject, input } f
 
 /**
  * Keeps a whole number in its box, with every digit shown: ₱12,345,678.90 is
- * never cut, wrapped, scrolled or shortened to "₱12.3M". The text shrinks
- * from its normal size to fit. If it would get smaller than `fitMin` pixels,
- * the box marked `data-fit-wide` (a dashboard card) takes a full row instead
- * of half a row, and the text fits that.
+ * never cut, wrapped, scrolled or shortened to "₱12.3M".
+ *
+ * Inside a group (an element marked `data-fit-group`, like the dashboard
+ * cards), every number gets the same size: the largest size at which the
+ * longest one fits, so the cards look even. If that size would be smaller
+ * than `fitMin` pixels, the group gets the class `fit-stack` (one card a row)
+ * and the size is worked out again for the wider cards.
+ *
+ * Alone (a table cell), the number just shrinks to fit its own box.
  *
  * Use: <span class="tile-value" [appFit]="value">{{ value }}</span>
  * The input is the text, so the fit runs again whenever the number changes.
  */
-@Directive({ selector: '[appFit]' })
+@Directive({ selector: '[appFit]', host: { 'data-fit': '' } })
 export class FitText {
   readonly appFit = input<unknown>('');
-  readonly fitMin = input(22);
+  readonly fitMin = input(20);
   private el = inject(ElementRef).nativeElement as HTMLElement;
 
   constructor() {
@@ -23,9 +28,9 @@ export class FitText {
       this.fit();
     });
     if (typeof ResizeObserver !== 'undefined') {
-      // Watch the space the card sits in; a card going full-width doesn't change it, so this can't loop.
-      const host = this.el.closest('[data-fit-wide]') as HTMLElement | null;
-      const watched = host?.parentElement ?? this.el.closest('table') ?? this.el.parentElement;
+      // Watch the space the group sits in: stacking the cards doesn't change it, so this can't loop.
+      const group = this.el.closest('[data-fit-group]') as HTMLElement | null;
+      const watched = group?.parentElement ?? this.el.closest('table') ?? this.el.parentElement;
       if (watched) {
         const ro = new ResizeObserver(() => this.fit());
         ro.observe(watched);
@@ -35,24 +40,35 @@ export class FitText {
   }
 
   fit() {
-    const el = this.el;
-    const host = el.closest('[data-fit-wide]') as HTMLElement | null;
-    el.style.fontSize = '';
-    host?.classList.remove('fit-wide');
-    const room = el.clientWidth;
-    // No layout (a test, or the page is hidden): leave the normal size.
-    if (!room) return;
-    const max = parseFloat(getComputedStyle(el).fontSize);
-    const need = el.scrollWidth;
-    if (need <= room) return;
-    let size = max * (room / need);
-    if (size < this.fitMin() && host) {
-      host.classList.add('fit-wide');
-      const wide = el.clientWidth;
-      if (need <= wide) return;
-      size = max * (wide / need);
+    const group = this.el.closest('[data-fit-group]') as HTMLElement | null;
+    const els = group ? (Array.from(group.querySelectorAll('[data-fit]')) as HTMLElement[]) : [this.el];
+    for (const e of els) e.style.fontSize = '';
+    group?.classList.remove('fit-stack');
+    let size = sharedSize(els);
+    // No layout (a test, or the page is hidden), or everything fits: leave the normal size.
+    if (size == null) return;
+    if (group && size.px < this.fitMin()) {
+      group.classList.add('fit-stack');
+      size = sharedSize(els);
+      if (size == null) return;
     }
+    if (size.px >= size.max) return;
     // A hair smaller than the exact fit, so rounding never clips the last digit.
-    el.style.fontSize = `${Math.floor(size * 0.98 * 10) / 10}px`;
+    const px = `${Math.floor(size.px * 0.98 * 10) / 10}px`;
+    for (const e of els) e.style.fontSize = px;
   }
+}
+
+/** The largest size at which every number fits its own box (the smallest of their fits). */
+function sharedSize(els: HTMLElement[]): { px: number; max: number } | null {
+  let px = Infinity;
+  let max = 0;
+  for (const e of els) {
+    const room = e.clientWidth;
+    if (!room) return null;
+    const m = parseFloat(getComputedStyle(e).fontSize);
+    max = Math.max(max, m);
+    px = Math.min(px, m * Math.min(1, room / e.scrollWidth));
+  }
+  return px === Infinity ? null : { px, max };
 }

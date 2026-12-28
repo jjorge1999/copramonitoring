@@ -44,7 +44,7 @@ interface Row {
   imports: [TPipe, TopBar, RouterLink],
   template: `
     <app-top [title]="title()" />
-    <main class="page">
+    <main class="page wide">
       @for (s of summary(); track s.label) {
         <div class="line" [class.strong]="s.strong">
           <span>{{ s.label }}</span>

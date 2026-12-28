@@ -14,7 +14,7 @@ import { ReadBack, TopBar, errorKey } from '../ui/ui';
   imports: [TPipe, TopBar, RouterLink],
   template: `
     <app-top [title]="'farm.title' | t" />
-    <main class="page">
+    <main class="page wide">
       <ul class="rows">
         @for (r of rows(); track r.id) {
           <li>
