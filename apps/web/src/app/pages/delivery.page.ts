@@ -20,19 +20,6 @@ import { pct } from './shareholders.page';
       <app-top [title]="'del.title' | t: { ticket: r.delivery.ticketNo }" />
       <main class="page">
         <p class="sentence">{{ name(r.delivery.buyerId) }}{{ r.delivery.settledAt ? ' · ' + dateTime(r.delivery.settledAt) : '' }}</p>
-        <h2>{{ 'del.weights' | t }}</h2>
-        <dl class="readback">
-          <div class="line"><dt>{{ 'del.l_loaded' | t }}</dt><dd>{{ kg(r.delivery.loadedG ?? 0) }}</dd></div>
-          @if (r.delivery.buyerGrossG != null) {
-            <div class="line"><dt>{{ 'del.l_buyer' | t }}</dt><dd>{{ kg(r.delivery.buyerGrossG) }}</dd></div>
-          }
-          @if (r.expectedBuyerG != null) {
-            <div class="line"><dt>{{ 'del.l_expected' | t }}</dt><dd>{{ kg(r.expectedBuyerG) }}</dd></div>
-          }
-          @if (r.unexplainedG != null) {
-            <div class="line strong"><dt>{{ 'del.l_unexplained' | t }}</dt><dd>{{ kg(r.unexplainedG) }}</dd></div>
-          }
-        </dl>
         <h2>{{ 'del.money' | t }}</h2>
         @if (r.marginCents == null) {
           <p class="warn">{{ 'del.not_settled' | t }}</p>
@@ -43,7 +30,9 @@ import { pct } from './shareholders.page';
           }
           <div class="line"><dt>{{ 'del.l_cost' | t }}</dt><dd>−{{ pesos(r.costCents) }}</dd></div>
           <div class="line"><dt>{{ 'del.l_trucking' | t }}</dt><dd>−{{ pesos(r.delivery.haulingCents) }}</dd></div>
-          <div class="line"><dt>{{ 'del.l_loaders' | t }}</dt><dd>−{{ pesos(r.loaderPayCents) }}</dd></div>
+          @if (r.loaderPayCents) {
+            <div class="line"><dt>{{ 'del.l_loaders' | t }}</dt><dd>−{{ pesos(r.loaderPayCents) }}</dd></div>
+          }
           @if (r.marginCents != null) {
             <div class="line strong"><dt>{{ 'del.l_margin' | t }}</dt><dd>{{ pesos(r.marginCents) }}</dd></div>
           }
@@ -54,7 +43,6 @@ import { pct } from './shareholders.page';
         @if (shares(); as sh) {
           <h2>{{ 'sh.slip' | t }}</h2>
           <dl class="readback">
-            <div class="line"><dt>{{ 'sh.slip_profit' | t }}</dt><dd>{{ pesos(sh.profitCents) }}</dd></div>
             @for (l of sh.lines; track l.shareholderId) {
               @if (l.kind === 'fixed') {
                 <div class="line"><dt>{{ name(l.shareholderId) }} · {{ 'sh.fixed_line' | t: { amount: pesos(l.fixedCents ?? 0) } }}</dt><dd>{{ pesos(l.amountCents) }}</dd></div>
@@ -84,6 +72,21 @@ import { pct } from './shareholders.page';
             }
           }
         }
+        <details class="more-details" [open]="!!r.unexplainedG">
+          <summary>{{ 'del.weights' | t }}</summary>
+        <dl class="readback">
+          <div class="line"><dt>{{ 'del.l_loaded' | t }}</dt><dd>{{ kg(r.delivery.loadedG ?? 0) }}</dd></div>
+          @if (r.delivery.buyerGrossG != null) {
+            <div class="line"><dt>{{ 'del.l_buyer' | t }}</dt><dd>{{ kg(r.delivery.buyerGrossG) }}</dd></div>
+          }
+          @if (r.expectedBuyerG != null) {
+            <div class="line"><dt>{{ 'del.l_expected' | t }}</dt><dd>{{ kg(r.expectedBuyerG) }}</dd></div>
+          }
+          @if (r.unexplainedG != null) {
+            <div class="line strong"><dt>{{ 'del.l_unexplained' | t }}</dt><dd>{{ kg(r.unexplainedG) }}</dd></div>
+          }
+        </dl>
+        </details>
         @if (crew()) {
           <p>{{ 'del.crew' | t: { names: crew() } }}</p>
         }

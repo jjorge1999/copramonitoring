@@ -218,18 +218,18 @@ export class BuyPage {
     const t = (k: Parameters<I18n['t']>[0], p?: Record<string, string | number>) => this.i18n.t(k, p);
     const priceSource =
       this.priceOverride() != null ? t('buy.price_new') : this.recordPrice()?.source === 'farmer' ? t('buy.price_own', { name: this.farmerName() }) : t('buy.price_default');
+    // Only what can differ: the way it came is already above, and a line that
+    // repeats the one after it (no deduction, nothing taken for an advance) is left out.
     const out: ReadLine[] = [
-      { label: t('buy.l_mode'), value: this.modeLabel() },
       { label: t('buy.l_gross'), value: kg(c.grossG) },
-      { label: t('buy.l_moisture'), value: `${pct(c.tenths)} → −${pct(c.ded.bp / 10)} (${kg(c.deductionG)})` },
-      { label: t('buy.l_net'), value: kg(c.netG) },
+      { label: t('buy.l_moisture'), value: c.deductionG ? `${pct(c.tenths)} → −${pct(c.ded.bp / 10)} (${kg(c.deductionG)})` : pct(c.tenths) },
+      ...(c.deductionG ? [{ label: t('buy.l_net'), value: kg(c.netG) }] : []),
       { label: t('buy.l_price'), value: `${perKg(c.price)} (${priceSource})` },
-      { label: t('buy.l_amount'), value: pesos(c.amount) },
+      ...(c.deduct > 0 ? [{ label: t('buy.l_amount'), value: pesos(c.amount) }] : []),
     ];
     if (c.deduct > 0) out.push({ label: t('buy.l_advance'), value: `−${pesos(c.deduct)}` });
     out.push({ label: t('buy.l_cash'), value: pesos(c.cash), strong: true });
     if (this.mode() === 'pickup' && this.haulerId()) out.push({ label: t('buy.l_haul', { name: nameOf(this.state(), this.haulerId()) }), value: pesos(c.haul) });
-    out.push({ label: t('common.date'), value: new Date().toLocaleString('en-PH', { timeZone: 'Asia/Manila' }) });
     out.push({ label: t('common.entered_by'), value: this.session.me()?.name ?? '' });
     return out;
   });

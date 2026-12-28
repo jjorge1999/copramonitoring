@@ -944,7 +944,7 @@ td[class*='tone-'] {
 }
 .action {
   position: relative;
-  min-height: 6.4rem;
+  min-height: 4.5rem;
   padding: var(--s4);
   display: flex;
   align-items: flex-end;
@@ -1613,8 +1613,9 @@ table.sum tr.strong {
   margin: 0;
   accent-color: var(--red);
 }
-.news-bar {
+.card.news-bar {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: var(--s3);
   padding-block: var(--s2);
