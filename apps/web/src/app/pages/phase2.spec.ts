@@ -191,6 +191,24 @@ describe('Site tablet', () => {
     expect(signedOut).toEqual([SITE.userId]);
   }, 60_000);
 
+  it('looks again for a tablet PIN just set on a phone before saying there is none', async () => {
+    const { r } = await books();
+    const { fixture, el, state } = mount(TabletPage, r.get(), SITE);
+    const page = fixture.componentInstance as TabletPage;
+    const pin = await newPinHash(PIN);
+    // The owner set their tablet PIN on their phone; it reaches the tablet on its next sync.
+    (page.books as any).sync = async () => {
+      const c = applyCommand(state(), { id: 'cmd-owner-pin-01', type: 'set_pin', at: new Date().toISOString(), payload: { kind: 'staff', ...pin } }, OWNER, null);
+      if (c.ok) state.set(applyChanges(state(), c.changes));
+    };
+    await until(fixture, () => !!el.textContent?.includes('Manager'));
+    tap(el, 'button', 'Manager');
+    await until(fixture, () => !!el.textContent?.includes('Nanay'));
+    tap(el, 'button.pick', 'Nanay');
+    await until(fixture, () => !!el.textContent?.includes('enter your tablet PIN'));
+    expect(el.textContent).not.toContain('has no tablet PIN yet');
+  }, 60_000);
+
   it('lets the manager add a loader who picks their own PIN and accepts the rate', async () => {
     const { r } = await books();
     const { fixture, el, submitted, state } = mount(TabletPage, r.get(), SITE);
@@ -200,6 +218,7 @@ describe('Site tablet', () => {
     // The owner has no tablet PIN yet.
     tap(el, 'button.pick', 'Nanay');
     await until(fixture, () => !!el.textContent?.includes('has no tablet PIN yet'));
+    expect(el.textContent).toContain('not the phone PIN');
     tap(el, 'button', 'OK');
     await until(fixture, () => !!el.textContent?.includes('Manager'));
     tap(el, 'button', 'Manager');

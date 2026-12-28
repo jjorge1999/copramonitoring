@@ -3,6 +3,7 @@
 The newest changes first, in plain words.
 
 ## December 28, evening
+- **Tablet PIN.** The tablet has its own PIN, separate from your phone PIN. Set it on your phone: More, then Settings, then **Set my PIN for the site tablet**. The tablet now picks it up right away.
 - **Update now.** In More, then Settings, the App version card shows which version your phone has. Tap **Update now** to get the newest one straight away.
 - **Android app.** In More there is now an Android app card on every phone. It's for Android phones only; on an iPhone or iPad, keep using Copra from the home screen.
 - **Where the money comes from.** Buying copra isn't a loss: it waits in the bodega until a buyer pays for the truck, and that payment is your income. The home screen now shows this month's money in, money out and profit side by side. **Deliver** is now **Sell to buyer**, and when the buyer pays you tap **Buyer paid? Enter the payment**.
