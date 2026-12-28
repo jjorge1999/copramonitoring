@@ -4,10 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
+    "dev": "node -e \"require('fs').mkdirSync('../web/dist/web/browser',{recursive:true})\" && wrangler dev",
     "deploy": "wrangler deploy",
-    "db:migrate:local": "wrangler d1 migrations apply copra --local",
-    "db:migrate:remote": "wrangler d1 migrations apply copra --remote",
+    "db:migrate:local": "wrangler d1 migrations apply copramonitoring --local",
+    "db:migrate:remote": "wrangler d1 migrations apply copramonitoring --remote",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p ."
   },
