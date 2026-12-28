@@ -276,7 +276,9 @@ function initials(name: string): string {
         @case ('reset_pick') {
           <p class="q-text">{{ 'ldr.fix_who' | t }}</p>
           @for (l of loaders(); track l.worker.id) {
+            @if (!l.worker.removedAt) {
             <button type="button" class="pick" (click)="loader.set(l.worker); go('new_pin')">{{ l.worker.name }}</button>
+            }
           }
           <button type="button" class="btn big" (click)="go('mgr_menu')">{{ 'common.back' | t }}</button>
         }
@@ -339,7 +341,9 @@ export class TabletPage {
       .map((worker) => {
         const status = loaderStatus(s, worker.id, now);
         return { worker, status, initials: initials(worker.name), statusText: this.statusText(worker.id, status) };
-      });
+      })
+      // A removed loader is gone from the tablet, unless still on the site and needing to time out.
+      .filter((l) => !l.worker.removedAt || l.status !== 'off');
   });
 
   readonly staff = computed(() => this.books.state().app_user.filter((u) => !u.disabledAt && (u.role === 'owner' || u.role === 'manager')));

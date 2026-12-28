@@ -8,6 +8,7 @@ import { I18n, TPipe } from '../core/i18n';
 import { SessionService } from '../core/session.service';
 import { nameOf } from '../core/names';
 import { TONE_MARK, signTone, type Tone } from '../ui/ui';
+import { FitText } from '../ui/fit';
 
 interface Tile {
   label: Key;
@@ -33,7 +34,7 @@ const ALERT_LINK: Record<AlertKind, string> = {
 
 @Component({
   selector: 'app-home',
-  imports: [TPipe, RouterLink],
+  imports: [TPipe, RouterLink, FitText],
   template: `
     <main class="page home">
       <p class="who">
@@ -50,8 +51,8 @@ const ALERT_LINK: Record<AlertKind, string> = {
 
       <section class="tiles">
         @for (tile of tiles(); track tile.label) {
-          <a class="tile" [class]="tile.tone ? 'tile tone-' + tile.tone : 'tile'" [routerLink]="tile.link">
-            <span class="tile-value">@if (tile.tone) {<span class="cue" aria-hidden="true">{{ mark[tile.tone] }}</span>}{{ tile.value }}</span>
+          <a class="tile" data-fit-wide [class]="tile.tone ? 'tile tone-' + tile.tone : 'tile'" [routerLink]="tile.link">
+            <span class="tile-value" [appFit]="tile.value">@if (tile.tone) {<span class="cue" aria-hidden="true">{{ mark[tile.tone] }}</span>}{{ tile.value }}</span>
             <span class="tile-label">{{ tile.label | t }}</span>
           </a>
         }

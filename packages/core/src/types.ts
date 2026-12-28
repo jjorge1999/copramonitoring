@@ -29,6 +29,9 @@ export interface Farmer {
   phone: string | null;
   createdBy: string;
   createdAt: string;
+  /** Set when an owner removes the farmer from lists. Their records stay. */
+  removedAt?: string | null;
+  removedBy?: string | null;
 }
 
 export interface Buyer {
@@ -49,6 +52,9 @@ export interface Worker {
   kind: 'loader' | 'hauler';
   createdBy: string;
   createdAt: string;
+  /** Set when the worker is removed from lists and the tablet. Their records stay. */
+  removedAt?: string | null;
+  removedBy?: string | null;
 }
 
 /**

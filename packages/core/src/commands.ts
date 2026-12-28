@@ -36,6 +36,7 @@ import {
 } from './types';
 import { setting } from './dashboard';
 import { acceptedRateAt, haulPay, openRate, workerPay } from './workers';
+import { farmerRemoveBlock, isRemoved, workerRemoveBlock } from './people';
 import { amountFor, formatPesos, kgToG, pctToTenths } from './units';
 
 export interface Actor {
@@ -77,6 +78,10 @@ export const COMMAND_TYPES = [
   'drying_done',
   'stock_count',
   'stock_count_accept',
+  'remove_farmer',
+  'restore_farmer',
+  'remove_worker',
+  'restore_worker',
 ] as const;
 export type CommandType = (typeof COMMAND_TYPES)[number];
 
@@ -112,7 +117,11 @@ export type ErrorCode =
   | 'rate_not_accepted'
   | 'clock_wrong'
   | 'nothing_due'
-  | 'week_paid';
+  | 'week_paid'
+  | 'removed'
+  | 'has_advance'
+  | 'pay_owed'
+  | 'on_site';
 
 export type ApplyResult = { ok: true; changes: Change[] } | { ok: false; error: ErrorCode; detail?: string };
 
@@ -287,7 +296,7 @@ const handlers: Record<CommandType, Handler> = {
       {
         table: 'farmer',
         op: 'insert',
-        row: { id: cmd.id, name: text(p, 'name', 80), barangay: text(p, 'barangay', 80, false), phone: text(p, 'phone', 20, false), createdBy: actor.userId, createdAt: cmd.at },
+        row: { id: cmd.id, name: text(p, 'name', 80), barangay: text(p, 'barangay', 80, false), phone: text(p, 'phone', 20, false), createdBy: actor.userId, createdAt: cmd.at, removedAt: null, removedBy: null },
       },
     ];
   },
@@ -309,7 +318,7 @@ const handlers: Record<CommandType, Handler> = {
     if (actor.role === 'site' && kind !== 'loader') fail('not_allowed');
     const rateCents = int(p, 'rateCents', 1, kind === 'hauler' ? MAX_PRICE : 1_000_000, false);
     return [
-      { table: 'worker', op: 'insert', row: { id: cmd.id, name: text(p, 'name', 80), kind, createdBy: by.userId, createdAt: cmd.at } },
+      { table: 'worker', op: 'insert', row: { id: cmd.id, name: text(p, 'name', 80), kind, createdBy: by.userId, createdAt: cmd.at, removedAt: null, removedBy: null } },
       ...newRate(state, cmd, by, cmd.id, kind, rateCents),
     ];
   },
@@ -338,6 +347,7 @@ const handlers: Record<CommandType, Handler> = {
     if (!ticketOk(ticketNo)) fail('bad_input', 'ticketNo');
     if (state.purchase.some((x) => x.ticketNo === ticketNo && x.id !== cmd.id)) fail('duplicate_ticket');
     const farmer = state.farmer.find((f) => f.id === id(p, 'farmerId')) ?? fail('not_found', 'farmer');
+    if (isRemoved(farmer, cmd.at)) fail('removed', 'farmer');
     const grossG = kgToG(num(p, 'grossKg', 0.1, MAX_KG)!);
     const moistureTenths = pctToTenths(num(p, 'moisturePct', 0, 100)!);
     const priceCentsPerKg = int(p, 'priceCentsPerKg', 1, MAX_PRICE)!;
@@ -367,6 +377,7 @@ const handlers: Record<CommandType, Handler> = {
     if (hid && mode !== 'pickup') fail('bad_input', 'haulerId');
     if (hid) {
       const hauler = state.worker.find((w) => w.id === hid && w.kind === 'hauler') ?? fail('not_found', 'hauler');
+      if (isRemoved(hauler, cmd.at)) fail('removed', 'hauler');
       const rate = acceptedRateAt(state, hauler.id, cmd.at) ?? fail('rate_not_accepted');
       haulerId = hauler.id;
       haulCents = haulPay(grossG, rate.rateCents);
@@ -660,8 +671,9 @@ const handlers: Record<CommandType, Handler> = {
   advance_create(state, cmd, p, actor, serverNow) {
     const partyType = oneOf(p, 'partyType', ['farmer', 'worker'] as const);
     const partyId = id(p, 'partyId')!;
-    const exists = partyType === 'farmer' ? state.farmer.some((f) => f.id === partyId) : state.worker.some((w) => w.id === partyId);
-    if (!exists) fail('not_found', 'party');
+    const party = partyType === 'farmer' ? state.farmer.find((f) => f.id === partyId) : state.worker.find((w) => w.id === partyId);
+    if (!party) fail('not_found', 'party');
+    if (isRemoved(party!, cmd.at)) fail('removed', 'party');
     const repayment = oneOf(p, 'repayment', partyType === 'farmer' ? (['sales', 'cash'] as const) : (['pay', 'cash'] as const));
     const dueDate = text(p, 'dueDate', 10)!;
     if (!isDateString(dueDate) || dueDate < manilaDate(cmd.at)) fail('bad_input', 'dueDate');
@@ -842,6 +854,44 @@ const handlers: Record<CommandType, Handler> = {
     return changes;
   },
 
+  // ---- removing people ------------------------------------------------------
+  // Nothing is erased: the person is only taken off lists, pickers and the
+  // tablet. Their records stay in every report, and the command log and audit
+  // log keep who removed or brought them back, and when.
+
+  remove_farmer(state, cmd, p, actor, serverNow) {
+    requireOwner(actor);
+    const farmer = state.farmer.find((f) => f.id === id(p, 'farmerId')) ?? fail('not_found', 'farmer');
+    if (farmer.removedAt) fail('wrong_state', 'removed');
+    const block = farmerRemoveBlock(state, farmer.id, serverNow ?? cmd.at);
+    if (block) fail(block);
+    return [{ table: 'farmer', op: 'update', row: { id: farmer.id, removedAt: cmd.at, removedBy: actor.userId } }];
+  },
+
+  restore_farmer(state, cmd, p, actor) {
+    requireOwner(actor);
+    const farmer = state.farmer.find((f) => f.id === id(p, 'farmerId')) ?? fail('not_found', 'farmer');
+    if (!farmer.removedAt) fail('wrong_state', 'not_removed');
+    return [{ table: 'farmer', op: 'update', row: { id: farmer.id, removedAt: null, removedBy: null } }];
+  },
+
+  remove_worker(state, cmd, p, actor, serverNow) {
+    // The manager adds workers, so the manager can remove them too.
+    if (actor.role !== 'owner' && actor.role !== 'manager') fail('not_allowed');
+    const worker = state.worker.find((w) => w.id === id(p, 'workerId')) ?? fail('not_found', 'worker');
+    if (worker.removedAt) fail('wrong_state', 'removed');
+    const block = workerRemoveBlock(state, worker.id, serverNow ?? cmd.at);
+    if (block) fail(block);
+    return [{ table: 'worker', op: 'update', row: { id: worker.id, removedAt: cmd.at, removedBy: actor.userId } }];
+  },
+
+  restore_worker(state, cmd, p, actor) {
+    if (actor.role !== 'owner' && actor.role !== 'manager') fail('not_allowed');
+    const worker = state.worker.find((w) => w.id === id(p, 'workerId')) ?? fail('not_found', 'worker');
+    if (!worker.removedAt) fail('wrong_state', 'not_removed');
+    return [{ table: 'worker', op: 'update', row: { id: worker.id, removedAt: null, removedBy: null } }];
+  },
+
   set_setting(state, cmd, p, actor) {
     requireOwner(actor);
     const key = oneOf(p, 'key', ['truckload_kg', 'target_gap_cents', 'default_haul_cents_per_kg', 'default_daily_cents', 'pay_week_start', 'large_expense_cents', 'cash_count_days'] as const satisfies readonly SettingKey[]);
@@ -857,6 +907,8 @@ const handlers: Record<CommandType, Handler> = {
   time_log(state, cmd, p, actor, serverNow) {
     const worker = loaderById(state, id(p, 'workerId')!);
     const type = oneOf(p, 'type', TIME_TYPES);
+    // A removed loader can still tap out of a day they started before the remove.
+    if (isRemoved(worker, cmd.at) && type !== 'out') fail('removed', 'worker');
     // A day is paid at the rate accepted before time in, so the rate comes first.
     if (type === 'in' && !acceptedRateAt(state, worker.id, cmd.at)) fail('rate_not_accepted');
     return [timeLogRow(cmd, '', worker.id, type, cmd.at, null, null, actor, serverNow)];
@@ -865,6 +917,7 @@ const handlers: Record<CommandType, Handler> = {
   /** A loader marks a loading job done on the tablet. */
   loading_done(state, cmd, p, actor) {
     const worker = loaderById(state, id(p, 'workerId')!);
+    if (isRemoved(worker, cmd.at)) fail('removed', 'worker');
     const job = state.loading_job.find((j) => j.id === id(p, 'jobId') && !j.voidedAt) ?? fail('not_found', 'job');
     if (state.loading_job_crew.some((c) => c.jobId === job.id && c.workerId === worker.id)) fail('wrong_state', 'already_done');
     return [{ table: 'loading_job_crew', op: 'insert', row: { id: cmd.id, jobId: job.id, workerId: worker.id, doneAt: cmd.at, createdBy: actor.userId, createdAt: cmd.at } }];
@@ -882,6 +935,8 @@ const handlers: Record<CommandType, Handler> = {
   fix_time(state, cmd, p, actor, serverNow) {
     const worker = loaderById(state, id(p, 'workerId')!);
     const type = oneOf(p, 'type', TIME_TYPES);
+    // A removed loader can still tap out of a day they started before the remove.
+    if (isRemoved(worker, cmd.at) && type !== 'out') fail('removed', 'worker');
     const date = text(p, 'date', 10)!;
     const time = text(p, 'time', 5)!;
     if (!isDateString(date)) fail('bad_input', 'date');

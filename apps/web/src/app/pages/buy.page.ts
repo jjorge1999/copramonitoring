@@ -158,7 +158,7 @@ export class BuyPage {
   readonly modeLabel = computed(() => this.i18n.t(this.mode() === 'pickup' ? 'buy.pickup' : 'buy.delivered'));
   readonly haulers = computed(() =>
     this.state()
-      .worker.filter((w) => w.kind === 'hauler')
+      .worker.filter((w) => w.kind === 'hauler' && !w.removedAt)
       .map((w) => ({ w, rate: acceptedRateAt(this.state(), w.id) }))
       .filter((x) => x.rate)
       .map((x) => ({ id: x.w.id, label: x.w.name, sub: perKg(x.rate!.rateCents) })),

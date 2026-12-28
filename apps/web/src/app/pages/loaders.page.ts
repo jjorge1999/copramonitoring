@@ -197,8 +197,9 @@ export class LoadersPage {
         const statusText = this.t(status === 'off' ? (logs.length ? 'tab.out' : 'tab.status_off') : status === 'lunch' ? 'tab.lunch' : status === 'break' ? 'tab.break' : 'tab.in');
         const line = logs.map((l) => `${this.t(TAP_LABEL[l.type])} ${time(l.at)}`).join(' · ');
         const fixes = logs.filter((l) => l.addedBy).map((l) => `${this.t(TAP_LABEL[l.type])} ${time(l.at)}: ${this.t('ldr.added_by', { name: nameOf(s, l.addedBy), why: l.note ?? '' })}`);
-        return { worker, statusText, line, fixes };
-      });
+        return { worker, statusText, line, fixes, shown: !worker.removedAt || logs.length > 0 };
+      })
+      .filter((r) => r.shown);
   });
 
   readonly jobs = computed(() => {
@@ -227,7 +228,7 @@ export class LoadersPage {
   readonly loaderItems = computed(() =>
     this.books
       .state()
-      .worker.filter((w) => w.kind === 'loader')
+      .worker.filter((w) => w.kind === 'loader' && !w.removedAt)
       .map((w) => ({ id: w.id, label: w.name })),
   );
 

@@ -1,11 +1,12 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { farmerStatement, manilaDate, manilaMonth, previousMonth } from '@copra/core';
+import { farmerRemoveBlock, farmerStatement, manilaDate, manilaMonth, previousMonth } from '@copra/core';
 import { BooksService } from '../core/books.service';
 import { date, kg, pesos } from '../core/format';
 import { I18n, TPipe } from '../core/i18n';
 import { nameOf } from '../core/names';
-import { TopBar } from '../ui/ui';
+import { SessionService } from '../core/session.service';
+import { ReadBack, TopBar, errorKey } from '../ui/ui';
 
 /** Farmers, most copra first, with what each still owes on advances. */
 @Component({
@@ -26,6 +27,19 @@ import { TopBar } from '../ui/ui';
           <li>{{ 'list.empty' | t }}</li>
         }
       </ul>
+      @if (removed().length) {
+        <h2>{{ 'people.removed_title' | t }}</h2>
+        <ul class="rows">
+          @for (r of removed(); track r.id) {
+            <li>
+              <div class="row-main">
+                <a [routerLink]="['/farmer', r.id]">{{ r.name }}</a>
+              </div>
+              <small>{{ 'people.removed_line' | t: { who: r.who, date: r.when } }}</small>
+            </li>
+          }
+        </ul>
+      }
     </main>
   `,
 })
@@ -37,21 +51,46 @@ export class FarmersPage {
     const s = this.books.state();
     const now = new Date().toISOString();
     return s.farmer
+      .filter((f) => !f.removedAt)
       .map((f) => {
         const st = farmerStatement(s, f.id, '0000-01-01', '9999-12-31', now);
         return { id: f.id, name: f.name, grossG: st.grossG, owed: st.advanceOwedCents };
       })
       .sort((a, b) => b.grossG - a.grossG || a.name.localeCompare(b.name));
   });
+  /** Removed farmers: off the buying screen, records kept, and they can be brought back. */
+  readonly removed = computed(() => {
+    const s = this.books.state();
+    return s.farmer
+      .filter((f) => f.removedAt)
+      .sort((a, b) => b.removedAt!.localeCompare(a.removedAt!))
+      .map((f) => ({ id: f.id, name: f.name, who: nameOf(s, f.removedBy), when: date(f.removedAt!) }));
+  });
 }
 
 /** A farmer's statement for a month (or all time), printable for the farmer. */
 @Component({
   selector: 'app-farmer',
-  imports: [TPipe, TopBar],
+  imports: [TPipe, TopBar, ReadBack],
   template: `
     <app-top [title]="'farm.statement' | t: { name: name() }" />
     <main class="page">
+      @if (confirming()) {
+        <app-readback
+          [sentence]="'people.remove_farmer' | t: { name: name() }"
+          [error]="error()"
+          [busy]="busy()"
+          [yesLabel]="'people.remove_btn' | t: { name: name() }"
+          (yes)="remove()"
+          (no)="confirming.set(false)"
+        />
+      } @else {
+      @if (farmer()?.removedAt) {
+        <p class="alert">
+          <span class="badge">{{ 'people.removed_badge' | t }}</span>
+          {{ 'people.removed_line' | t: { who: removedBy(), date: date(farmer()!.removedAt!) } }}
+        </p>
+      }
       <div class="langs no-print">
         <button type="button" class="chip" [class.on]="period() === 'this'" (click)="period.set('this')">{{ 'farm.this_month' | t }}</button>
         <button type="button" class="chip" [class.on]="period() === 'last'" (click)="period.set('last')">{{ 'farm.last_month' | t }}</button>
@@ -92,6 +131,14 @@ export class FarmersPage {
         </ul>
       }
       <button type="button" class="btn big no-print" (click)="print()">{{ 'common.print' | t }}</button>
+      @if (isOwner() && farmer(); as f) {
+        @if (f.removedAt) {
+          <button type="button" class="btn big no-print" [disabled]="busy()" (click)="restore()">{{ 'people.bring_back' | t }}</button>
+        } @else {
+          <button type="button" class="btn small no-print" (click)="startRemove()">{{ 'people.remove_btn' | t: { name: f.name } }}</button>
+        }
+      }
+      }
     </main>
   `,
 })
@@ -104,7 +151,38 @@ export class FarmerPage {
   readonly date = date;
   readonly period = signal<'this' | 'last' | 'all'>('this');
 
+  private session = inject(SessionService);
+  readonly isOwner = this.session.isOwner;
+  readonly confirming = signal(false);
+  readonly busy = signal(false);
+  readonly error = signal('');
+
   readonly name = computed(() => nameOf(this.books.state(), this.id()));
+  readonly farmer = computed(() => this.books.state().farmer.find((f) => f.id === this.id()) ?? null);
+  readonly removedBy = computed(() => nameOf(this.books.state(), this.farmer()?.removedBy));
+
+  startRemove() {
+    // Say up front when the farmer can't be removed yet, and why.
+    const block = farmerRemoveBlock(this.books.state(), this.id(), new Date().toISOString());
+    this.error.set(block ? this.i18n.t(errorKey(block)) : '');
+    this.confirming.set(true);
+  }
+
+  async remove() {
+    if (this.busy()) return;
+    this.busy.set(true);
+    const r = await this.books.submit('remove_farmer', { farmerId: this.id() });
+    this.busy.set(false);
+    if (!r.ok) return this.error.set(this.i18n.t(errorKey(r.error)));
+    this.confirming.set(false);
+  }
+
+  async restore() {
+    if (this.busy()) return;
+    this.busy.set(true);
+    await this.books.submit('restore_farmer', { farmerId: this.id() });
+    this.busy.set(false);
+  }
   readonly statement = computed(() => {
     const now = new Date().toISOString();
     const month = manilaMonth(now);

@@ -6,9 +6,9 @@ import type { TableName } from './types';
  */
 export const COLUMNS: { readonly [T in TableName]: readonly string[] } = {
   app_user: ['id', 'name', 'role', 'disabledAt', 'createdAt'],
-  farmer: ['id', 'name', 'barangay', 'phone', 'createdBy', 'createdAt'],
+  farmer: ['id', 'name', 'barangay', 'phone', 'createdBy', 'createdAt', 'removedAt', 'removedBy'],
   buyer: ['id', 'name', 'truckloadKg', 'createdBy', 'createdAt'],
-  worker: ['id', 'name', 'kind', 'createdBy', 'createdAt'],
+  worker: ['id', 'name', 'kind', 'createdBy', 'createdAt', 'removedAt', 'removedBy'],
   worker_rate: [
     'id', 'workerId', 'payType', 'rateCents', 'status', 'setBy', 'setAt', 'decidedBy', 'acceptedAt',
     'acceptanceSignature', 'createdAt',

@@ -291,6 +291,10 @@ export function errorKey(code: string): Key {
     'too_many_tries',
     'nothing_due',
     'week_paid',
+    'removed',
+    'has_advance',
+    'pay_owed',
+    'on_site',
   ];
   return (known.includes(code) ? `err.${code}` : 'err.other') as Key;
 }
