@@ -32,8 +32,8 @@ export const COLUMNS: { readonly [T in TableName]: readonly string[] } = {
   advance: [
     'id', 'partyType', 'partyId', 'amountCents', 'purpose', 'dueDate', 'repayment', 'status', 'requestedBy',
     'requestedAt', 'decidedBy', 'decidedAt', 'decisionNote', 'givenBy', 'termsText', 'borrowerSignature',
-    'ownerSignature', 'signedBy', 'signedAt', 'signedDevice', 'docHash', 'createdAt', 'syncedAt', 'voidedAt',
-    'voidedBy', 'voidReason',
+    'ownerSignature', 'signedBy', 'signedAt', 'signedDevice', 'docHash', 'interestType', 'interestRateBp',
+    'interestStart', 'interestCents', 'createdAt', 'syncedAt', 'voidedAt', 'voidedBy', 'voidReason',
   ],
   advance_repayment: [
     'id', 'advanceId', 'amountCents', 'purchaseId', 'moneyEntryId', 'date', 'createdBy', 'createdAt', 'voidedAt',
@@ -44,6 +44,14 @@ export const COLUMNS: { readonly [T in TableName]: readonly string[] } = {
   ],
   cash_count: ['id', 'holderId', 'countedCents', 'expectedCents', 'countedAt', 'createdBy', 'syncedAt'],
   setting: ['key', 'value', 'updatedBy', 'updatedAt'],
+  time_log: ['id', 'workerId', 'type', 'at', 'addedBy', 'note', 'createdBy', 'createdAt', 'syncedAt', 'voidedAt', 'voidedBy', 'voidReason'],
+  loading_job: ['id', 'date', 'description', 'deliveryId', 'targetKg', 'sacks', 'createdBy', 'createdAt', 'voidedAt', 'voidedBy', 'voidReason'],
+  loading_job_crew: ['id', 'jobId', 'workerId', 'doneAt', 'createdBy', 'createdAt'],
+  payslip: [
+    'id', 'workerId', 'weekStart', 'weekEnd', 'days', 'hauledG', 'grossCents', 'advanceCents', 'netCents', 'paidBy',
+    'createdBy', 'createdAt', 'syncedAt', 'voidedAt', 'voidedBy', 'voidReason',
+  ],
+  pin: ['id', 'kind', 'salt', 'hash', 'setBy', 'setAt'],
 };
 
 /** Primary key column of each table. */

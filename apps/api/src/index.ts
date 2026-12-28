@@ -7,7 +7,7 @@
  *   /api/admin/...                   Jomz's setup screen (X-Admin-Key)
  */
 import { applyChanges, applyCommand, COMMAND_TYPES, type Actor, type Change, type CommandEnvelope, type Role, type State } from '@copra/core';
-import { auditFor, changeStatement, loadState } from './db.ts';
+import { auditFor, changeStatement, loadState, stateFor } from './db.ts';
 import { canonicalJson, randomDigits, randomToken, sameText, sha256Hex } from './crypto.ts';
 
 export interface Env {
@@ -135,7 +135,7 @@ async function getState(env: Env, req: Request): Promise<Response> {
   const d = await device(env, req);
   const now = new Date().toISOString();
   await env.DB.prepare('UPDATE device SET last_seen_at = ? WHERE id = ?').bind(now, d.id).run();
-  const state = await loadState(env.DB);
+  const state = stateFor(await loadState(env.DB), d.role);
   return json({ state, serverTime: now, me: { id: d.user_id, name: d.name, role: d.role, deviceCode: d.code } });
 }
 
@@ -161,6 +161,10 @@ async function sealAdvance(state: State, changes: Change[]): Promise<void> {
         amountCents: signed.amountCents,
         dueDate: signed.dueDate,
         repayment: signed.repayment,
+        interestType: signed.interestType,
+        interestRateBp: signed.interestRateBp,
+        interestStart: signed.interestStart,
+        interestCents: signed.interestCents,
         termsText: signed.termsText,
         borrowerSignature: signed.borrowerSignature,
         ownerSignature: signed.ownerSignature,
@@ -249,7 +253,7 @@ async function adminRoute(env: Env, req: Request, path: string): Promise<Respons
     const b = await body(req);
     const name = typeof b['name'] === 'string' ? b['name'].trim().slice(0, 60) : '';
     const role = b['role'];
-    if (!name || (role !== 'owner' && role !== 'manager')) throw new HttpError(400, 'bad_input');
+    if (!name || (role !== 'owner' && role !== 'manager' && role !== 'site')) throw new HttpError(400, 'bad_input');
     const id = crypto.randomUUID();
     await env.DB.prepare('INSERT INTO app_user (id, name, role, created_at) VALUES (?, ?, ?, ?)').bind(id, name, role, now).run();
     return json({ id, name, role });

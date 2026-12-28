@@ -1,4 +1,5 @@
-import { advanceBalances, advancesOwed } from './advances';
+import { advanceBalances, advancesOwed, interestReceived } from './advances';
+import { missingTimeOuts } from './loaders';
 import { cashOnHand, holderBalance, holderBalances, outsideFlows } from './ledger';
 import { weightAfterMoistureChange } from './moisture';
 import { buyingByMode, buyPriceAt, priceFor, sellPrice } from './prices';
@@ -41,7 +42,7 @@ export interface DeliveryResult {
   expectedBuyerG: number | null;
   /** Weight that drying (moisture) does not explain; positive means missing. */
   unexplainedG: number | null;
-  /** Buyer's payment − copra cost − hauling to the buyer. Daily loader pay is added in phase 2. */
+  /** Buyer's payment − copra cost − hauling to the buyer. Loader pay per delivery comes with margin per delivery (phase 3). */
   marginCents: number | null;
   /** Margin per buyer's net kilo. */
   marginPerKgCents: number | null;
@@ -93,6 +94,8 @@ export interface MonthProfit {
   loaderPayCents: number;
   /** Drying, fuel, supplies and other costs paid this month. */
   expensesCents: number;
+  /** Interest on advances received this month (repayments go to interest first). */
+  interestCents: number;
   profitCents: number;
 }
 
@@ -129,6 +132,9 @@ export function monthProfit(state: State, month: string): MonthProfit {
     const e = r.moneyEntryId ? payEntries.get(r.moneyEntryId) : undefined;
     if (e && e.linkId && loaders.has(e.linkId) && manilaMonth(e.date) === month) loaderPayCents += r.amountCents;
   }
+  // Loader payslips paid this month (gross: cash plus advance taken off).
+  for (const p of live(state.payslip)) if (loaders.has(p.workerId) && manilaMonth(p.createdAt) === month) loaderPayCents += p.grossCents;
+  const interestCents = interestReceived(state, month);
   return {
     month,
     deliveries,
@@ -137,7 +143,8 @@ export function monthProfit(state: State, month: string): MonthProfit {
     haulingCents,
     loaderPayCents,
     expensesCents,
-    profitCents: salesCents - copraCostCents - haulingCents - loaderPayCents - expensesCents,
+    interestCents,
+    profitCents: salesCents - copraCostCents - haulingCents - loaderPayCents - expensesCents + interestCents,
   };
 }
 
@@ -242,7 +249,8 @@ export type AlertKind =
   | 'cash_count_off'
   | 'check_failed'
   | 'price_not_set'
-  | 'delivery_to_settle';
+  | 'delivery_to_settle'
+  | 'time_out_missing';
 
 export interface Alert {
   kind: AlertKind;
@@ -252,7 +260,7 @@ export interface Alert {
   data?: Record<string, string | number>;
 }
 
-export function alerts(state: State, nowIso: string, me?: { id: string; role: 'owner' | 'manager' }): Alert[] {
+export function alerts(state: State, nowIso: string, me?: { id: string; role: 'owner' | 'manager' | 'site' }): Alert[] {
   const out: Alert[] = [];
   const stock = stockSummary(state);
   const truckloadKg = setting(state, 'truckload_kg');
@@ -272,6 +280,7 @@ export function alerts(state: State, nowIso: string, me?: { id: string; role: 'o
     const expected = holderBalance(state.money_entry, c.holderId, c.countedAt);
     if (c.countedCents !== expected) out.push({ kind: 'cash_count_off', refId: c.id, amount: c.countedCents - expected, data: { holderId: c.holderId } });
   }
+  for (const m of missingTimeOuts(state, nowIso)) out.push({ kind: 'time_out_missing', refId: m.workerId, data: { date: m.date } });
   for (const c of runChecks(state, nowIso)) if (!c.ok && c.level === 'error') out.push({ kind: 'check_failed', refId: c.id });
   return out;
 }
@@ -295,6 +304,7 @@ export interface Check {
     | 'advances_given'
     | 'advances_not_overpaid'
     | 'workers_not_overpaid'
+    | 'payslips_paid'
     | 'cash_counts_match'
     | 'purchase_prices'
     | 'late_records';
@@ -364,9 +374,19 @@ export function runChecks(state: State, nowIso: string): Check[] {
   const over = advanceBalances(state, nowIso).filter((b) => b.balanceCents < 0).map((b) => b.advance.id);
   checks.push({ id: 'advances_not_overpaid', ok: over.length === 0, level: 'error', refs: over });
 
-  // Haulers are not paid more than they earned.
-  const overpaid = workerPay(state, nowIso).filter((w) => w.worker.kind === 'hauler' && w.dueCents < 0).map((w) => w.worker.id);
+  // Workers are not paid more than they earned (hauling, or days on the site tablet).
+  const overpaid = workerPay(state, nowIso).filter((w) => w.dueCents < 0).map((w) => w.worker.id);
   checks.push({ id: 'workers_not_overpaid', ok: overpaid.length === 0, level: 'warn', refs: overpaid });
+
+  // Every payslip: gross = cash + advance taken off, and both are recorded.
+  const badSlips = live(state.payslip)
+    .filter((p) => {
+      const cash = entries.filter((e) => e.linkType === 'payslip' && e.linkId === p.id && e.category === 'worker_pay').reduce((s, e) => s + e.amountCents, 0);
+      const adv = repayments.filter((r) => r.moneyEntryId === p.id).reduce((s, r) => s + r.amountCents, 0);
+      return p.grossCents !== p.netCents + p.advanceCents || cash !== p.netCents || adv !== p.advanceCents;
+    })
+    .map((p) => p.id);
+  checks.push({ id: 'payslips_paid', ok: badSlips.length === 0, level: 'error', refs: badSlips });
 
   // Latest cash count per holder matches what the entries say they should hold.
   const off = latestCashCounts(state)

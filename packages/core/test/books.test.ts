@@ -18,7 +18,7 @@ import {
   priceFor,
   usualMode,
 } from '../src/index';
-import { Books, MANAGER, OWNER, SIG } from './helpers';
+import { Books, MANAGER, OWNER, SIG, SITE } from './helpers';
 
 const DAY1 = '2026-12-01T01:00:00.000Z'; // 9:00 AM Manila
 const t = (day: number, hour = 1) => `2026-12-${String(day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:00:00.000Z`;
@@ -99,7 +99,7 @@ describe('advances', () => {
   it('lets the owner take off less than the full advance', () => {
     const { b, pedro } = setup();
     const adv = b.run(OWNER, 'advance_create', { partyType: 'farmer', partyId: pedro, amountCents: 5_000_00, dueDate: '2027-01-31', repayment: 'sales' }, t(3));
-    b.run(OWNER, 'advance_sign', { advanceId: adv, termsText: 'terms', borrowerSignature: SIG, ownerSignature: SIG }, t(3));
+    b.run(OWNER, 'advance_sign', { advanceId: adv, termsText: 'Borrows ₱5,000.00', borrowerSignature: SIG, ownerSignature: SIG }, t(3));
     b.run(OWNER, 'purchase', { ticketNo: 'A1-000011', farmerId: pedro, grossKg: 100, moisturePct: 6, priceCentsPerKg: 45_00, advanceDeductCents: 1_000_00 }, t(4));
     expect(advanceBalances(b.state, t(4))[0]!.balanceCents).toBe(4_000_00);
     b.run(OWNER, 'advance_repay_cash', { advanceId: adv, amountCents: 4_000_00 }, t(5));
@@ -111,7 +111,7 @@ describe('advances', () => {
   it('flags an advance past its due date', () => {
     const { b, pedro } = setup();
     const adv = b.run(OWNER, 'advance_create', { partyType: 'farmer', partyId: pedro, amountCents: 1_000_00, dueDate: '2026-12-10', repayment: 'cash' }, t(3));
-    b.run(OWNER, 'advance_sign', { advanceId: adv, termsText: 'terms', borrowerSignature: SIG, ownerSignature: SIG }, t(3));
+    b.run(OWNER, 'advance_sign', { advanceId: adv, termsText: 'Borrows ₱1,000.00', borrowerSignature: SIG, ownerSignature: SIG }, t(3));
     expect(alerts(b.state, t(20)).some((a) => a.kind === 'advance_overdue')).toBe(true);
   });
 });
@@ -230,7 +230,7 @@ describe('haulers paid per kilo', () => {
 
     // Pay the hauler with an advance taken off.
     const adv = b.run(OWNER, 'advance_create', { partyType: 'worker', partyId: juan, amountCents: 50_00, dueDate: '2027-01-15', repayment: 'pay' }, t(3));
-    b.run(OWNER, 'advance_sign', { advanceId: adv, termsText: 'terms', borrowerSignature: SIG, ownerSignature: SIG }, t(3));
+    b.run(OWNER, 'advance_sign', { advanceId: adv, termsText: 'Borrows ₱50.00', borrowerSignature: SIG, ownerSignature: SIG }, t(3));
     b.run(OWNER, 'pay_worker', { workerId: juan, grossCents: 150_10 }, t(4));
     const after = workerPay(b.state, t(4)).find((w) => w.worker.id === juan)!;
     expect(after.dueCents).toBe(0);
@@ -257,8 +257,11 @@ describe('haulers paid per kilo', () => {
     const ben = b.run(OWNER, 'add_worker', { name: 'Ben', kind: 'loader' }, DAY1);
     const rate = b.state.worker_rate.find((r) => r.workerId === ben)!;
     b.run(OWNER, 'accept_rate', { rateId: rate.id, signature: SIG }, DAY1);
-    b.run(OWNER, 'pay_worker', { workerId: ben, days: 2.5 }, t(5));
-    expect(monthProfit(b.state, '2026-12').loaderPayCents).toBe(1_250_00);
+    b.run(SITE, 'time_log', { workerId: ben, type: 'in' }, t(2));
+    b.run(SITE, 'time_log', { workerId: ben, type: 'in' }, t(3));
+    expect(b.tryRun(OWNER, 'pay_worker', { workerId: ben, grossCents: 1_000_01 }, t(5))).toMatchObject({ ok: false, error: 'too_much' });
+    b.run(OWNER, 'pay_worker', { workerId: ben, grossCents: 1_000_00 }, t(5));
+    expect(monthProfit(b.state, '2026-12').loaderPayCents).toBe(1_000_00);
   });
 });
 
@@ -266,7 +269,7 @@ describe('mistakes', () => {
   it('voids a purchase with its payment and advance deduction, so everything goes back', () => {
     const { b, pedro } = setup();
     const adv = b.run(OWNER, 'advance_create', { partyType: 'farmer', partyId: pedro, amountCents: 1_000_00, dueDate: '2027-01-31', repayment: 'sales' }, t(2));
-    b.run(OWNER, 'advance_sign', { advanceId: adv, termsText: 'terms', borrowerSignature: SIG, ownerSignature: SIG }, t(2));
+    b.run(OWNER, 'advance_sign', { advanceId: adv, termsText: 'Borrows ₱1,000.00', borrowerSignature: SIG, ownerSignature: SIG }, t(2));
     const before = { cash: cashOnHand(b.state), stock: stockSummary(b.state).onHandG };
     const pid = b.run(MANAGER, 'purchase', { ticketNo: 'M1-000080', farmerId: pedro, grossKg: 100, moisturePct: 6, priceCentsPerKg: 45_00 }, t(3));
     b.run(MANAGER, 'void', { target: 'purchase', targetId: pid, reason: 'wrong farmer' }, t(3, 2));

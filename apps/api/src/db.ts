@@ -1,4 +1,4 @@
-import { COLUMNS, emptyState, keyOf, toCamel, toSnake, type Change, type State, type TableName } from '@copra/core';
+import { COLUMNS, emptyState, keyOf, live, toCamel, toSnake, type Change, type Role, type State, type TableName } from '@copra/core';
 
 const TABLES = Object.keys(COLUMNS) as TableName[];
 
@@ -18,6 +18,36 @@ export async function loadState(db: D1Database): Promise<State> {
   // Users go to the app as names and roles only.
   state.app_user = state.app_user.map((u) => ({ id: u.id, name: u.name, role: u.role, disabledAt: u.disabledAt, createdAt: u.createdAt }));
   return state;
+}
+
+/**
+ * What each device gets. Phones get the whole book, without tablet PIN hashes
+ * (only whether an owner or the manager has set one). The site tablet gets
+ * only what the loader screens need: loaders, their rates, taps, loading jobs,
+ * their advances (without signatures) and the PINs it checks.
+ */
+export function stateFor(state: State, role: Role): State {
+  if (role !== 'site') {
+    return { ...state, pin: state.pin.filter((p) => p.kind === 'staff').map((p) => ({ ...p, salt: '', hash: '' })) };
+  }
+  const loaders = new Set(state.worker.filter((w) => w.kind === 'loader').map((w) => w.id));
+  const advances = live(state.advance)
+    .filter((a) => a.partyType === 'worker' && loaders.has(a.partyId) && a.status === 'active')
+    .map((a) => ({ ...a, termsText: null, borrowerSignature: null, ownerSignature: null, purpose: null }));
+  const advanceIds = new Set(advances.map((a) => a.id));
+  const out = emptyState();
+  out.app_user = state.app_user.map((u) => ({ ...u }));
+  out.worker = state.worker.filter((w) => loaders.has(w.id));
+  out.worker_rate = state.worker_rate.filter((r) => loaders.has(r.workerId)).map((r) => ({ ...r, acceptanceSignature: r.acceptanceSignature ? '[signed]' : null }));
+  out.time_log = state.time_log.filter((l) => loaders.has(l.workerId));
+  out.loading_job = state.loading_job;
+  out.loading_job_crew = state.loading_job_crew;
+  out.advance = advances;
+  out.advance_repayment = state.advance_repayment.filter((r) => advanceIds.has(r.advanceId));
+  out.payslip = state.payslip.filter((p) => loaders.has(p.workerId));
+  out.setting = state.setting;
+  out.pin = state.pin;
+  return out;
 }
 
 function value(v: unknown): string | number | null {
