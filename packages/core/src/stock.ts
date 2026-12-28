@@ -10,6 +10,11 @@ export interface DeliveryCost {
 export interface StockSummary {
   boughtG: number;
   deliveredG: number;
+  /** Weight that dried off in drying batches (negative). */
+  driedG: number;
+  /** Weight lost (negative) or found (positive) by stock counts the owners used. */
+  countedG: number;
+  /** bought − delivered + dried + counted. */
   onHandG: number;
   /** What the copra on hand cost (moving average). */
   valueCents: number;
@@ -26,14 +31,16 @@ export interface StockSummary {
 
 type Ev =
   | { kind: 'buy'; at: string; id: string; g: number; cents: number; moisture: number }
-  | { kind: 'load'; at: string; id: string; g: number };
+  | { kind: 'load'; at: string; id: string; g: number }
+  /** Weight change that keeps the cost: drying (with the dried part's moisture going from → to) or a used count. */
+  | { kind: 'adjust'; at: string; id: string; g: number; source: 'dry' | 'count'; inG?: number; from?: number; to?: number };
 
 /**
  * Replays every purchase and loaded delivery in time order. Purchases add
  * weighed kilos and their cost; a delivery takes kilos out at the average
  * cost of what is in the bodega at that moment.
  */
-export function stockSummary(state: Pick<State, 'purchase' | 'delivery'>): StockSummary {
+export function stockSummary(state: Pick<State, 'purchase' | 'delivery'> & Partial<Pick<State, 'drying' | 'stock_count'>>): StockSummary {
   const events: Ev[] = [];
   for (const p of live(state.purchase)) {
     // Hauling to the warehouse is part of what the copra cost.
@@ -43,15 +50,26 @@ export function stockSummary(state: Pick<State, 'purchase' | 'delivery'>): Stock
     if (d.status === 'planned' || d.loadedG == null || !d.loadedAt) continue;
     events.push({ kind: 'load', at: d.loadedAt, id: d.id, g: d.loadedG });
   }
+  for (const b of live(state.drying ?? [])) {
+    if (b.outG == null || !b.doneAt || b.outMoistureTenths == null) continue;
+    events.push({ kind: 'adjust', at: b.doneAt, id: b.id, g: b.outG - b.inG, source: 'dry', inG: b.inG, from: b.inMoistureTenths, to: b.outMoistureTenths });
+  }
+  for (const c of live(state.stock_count ?? [])) {
+    if (!c.acceptedAt || c.countedG === c.systemG) continue;
+    events.push({ kind: 'adjust', at: c.countedAt, id: c.id, g: c.countedG - c.systemG, source: 'count' });
+  }
+  const order = { buy: 0, adjust: 1, load: 2 } as const;
   events.sort((a, b) => {
     const t = Date.parse(a.at) - Date.parse(b.at);
     if (t !== 0) return t;
-    if (a.kind !== b.kind) return a.kind === 'buy' ? -1 : 1;
+    if (a.kind !== b.kind) return order[a.kind] - order[b.kind];
     return a.id.localeCompare(b.id);
   });
 
   let boughtG = 0;
   let deliveredG = 0;
+  let driedG = 0;
+  let countedG = 0;
   let g = 0;
   let cents = 0;
   let moistureG = 0; // sum of grams × tenths
@@ -89,6 +107,35 @@ export function stockSummary(state: Pick<State, 'purchase' | 'delivery'>): Stock
         lastAvgPerG = cents / g;
         lastAvgMoisture = moistureG / g;
       }
+    } else if (ev.kind === 'adjust') {
+      // Weight changes, cost stays: the copra left carries the whole cost.
+      if (ev.source === 'dry') driedG += ev.g;
+      else countedG += ev.g;
+      if (ev.source === 'dry' && ev.inG != null && ev.from != null && ev.to != null) {
+        moistureG += ev.inG * (ev.to - ev.from) + ev.g * ev.to;
+      } else {
+        moistureG += ev.g * (g > 0 ? moistureG / g : lastAvgMoisture);
+      }
+      g += ev.g;
+      if (g > 0) {
+        lastAvgPerG = cents / g;
+        lastAvgMoisture = moistureG / g;
+      }
+      // Take lost weight off the oldest copra first; found weight joins the newest.
+      if (ev.g < 0) {
+        let take = -ev.g;
+        while (take > 0 && fifo.length) {
+          const head = fifo[0]!;
+          if (head.g <= take) {
+            take -= head.g;
+            fifo.shift();
+          } else {
+            head.g -= take;
+            take = 0;
+          }
+        }
+      } else if (fifo.length) fifo[fifo.length - 1]!.g += ev.g;
+      else fifo.push({ at: ev.at, g: ev.g });
     } else {
       deliveredG += ev.g;
       lastDeliveryAt = ev.at;
@@ -119,10 +166,12 @@ export function stockSummary(state: Pick<State, 'purchase' | 'delivery'>): Stock
     }
   }
 
-  const onHandG = boughtG - deliveredG;
+  const onHandG = boughtG - deliveredG + driedG + countedG;
   return {
     boughtG,
     deliveredG,
+    driedG,
+    countedG,
     onHandG,
     valueCents: onHandG > 0 ? cents : 0,
     avgCentsPerKg: onHandG > 0 ? Math.round((cents / g) * 1000) : 0,

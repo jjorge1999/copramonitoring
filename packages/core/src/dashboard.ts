@@ -1,5 +1,6 @@
 import { advanceBalances, advancesOwed, interestReceived } from './advances';
 import { missingTimeOuts } from './loaders';
+import { countResult, deliveryLoaderPay, openStockCount } from './reports';
 import { cashOnHand, holderBalance, holderBalances, outsideFlows } from './ledger';
 import { weightAfterMoistureChange } from './moisture';
 import { buyingByMode, buyPriceAt, priceFor, sellPrice } from './prices';
@@ -42,7 +43,9 @@ export interface DeliveryResult {
   expectedBuyerG: number | null;
   /** Weight that drying (moisture) does not explain; positive means missing. */
   unexplainedG: number | null;
-  /** Buyer's payment − copra cost − hauling to the buyer. Loader pay per delivery comes with margin per delivery (phase 3). */
+  /** Pay of the loaders who loaded this truck (their day rate, shared across the trucks they loaded that day). */
+  loaderPayCents: number;
+  /** Buyer's payment − copra cost − trucking to the buyer − loader pay. */
   marginCents: number | null;
   /** Margin per buyer's net kilo. */
   marginPerKgCents: number | null;
@@ -50,12 +53,14 @@ export interface DeliveryResult {
   paymentDiffCents: number | null;
 }
 
-export function deliveryResult(d: Delivery, stock: StockSummary): DeliveryResult {
+export function deliveryResult(d: Delivery, stock: StockSummary, loaderPay?: Map<string, number>): DeliveryResult {
   const cost = stock.deliveryCosts.get(d.id);
   const costCents = cost?.costCents ?? 0;
+  const loaderPayCents = loaderPay?.get(d.id) ?? 0;
   const base: DeliveryResult = {
     delivery: d,
     costCents,
+    loaderPayCents,
     weightDiffG: null,
     weightDiffTenths: null,
     expectedBuyerG: null,
@@ -69,7 +74,7 @@ export function deliveryResult(d: Delivery, stock: StockSummary): DeliveryResult
   const expectedBuyerG =
     cost && d.buyerMoistureTenths != null ? weightAfterMoistureChange(d.loadedG, cost.avgMoistureTenths, d.buyerMoistureTenths) : null;
   const received = d.receivedCents ?? 0;
-  const marginCents = received - costCents - d.haulingCents;
+  const marginCents = received - costCents - d.haulingCents - loaderPayCents;
   return {
     ...base,
     weightDiffG,
@@ -212,7 +217,7 @@ export function healthIndicators(state: State, nowIso: string): Health[] {
     .filter((d) => d.status === 'settled' && d.settledAt)
     .sort((a, b) => Date.parse(b.settledAt!) - Date.parse(a.settledAt!))[0];
   if (last) {
-    const r = deliveryResult(last, stock);
+    const r = deliveryResult(last, stock, deliveryLoaderPay(state));
     out.push({
       key: 'last_margin_per_kg',
       value: r.marginPerKgCents,
@@ -250,7 +255,8 @@ export type AlertKind =
   | 'check_failed'
   | 'price_not_set'
   | 'delivery_to_settle'
-  | 'time_out_missing';
+  | 'time_out_missing'
+  | 'stock_count_off';
 
 export interface Alert {
   kind: AlertKind;
@@ -281,6 +287,10 @@ export function alerts(state: State, nowIso: string, me?: { id: string; role: 'o
     if (c.countedCents !== expected) out.push({ kind: 'cash_count_off', refId: c.id, amount: c.countedCents - expected, data: { holderId: c.holderId } });
   }
   for (const m of missingTimeOuts(state, nowIso)) out.push({ kind: 'time_out_missing', refId: m.workerId, data: { date: m.date } });
+  const count = openStockCount(state);
+  if (count && count.countedG !== count.systemG && (!me || me.role === 'owner')) {
+    out.push({ kind: 'stock_count_off', refId: count.id, amount: countResult(count).diffG });
+  }
   for (const c of runChecks(state, nowIso)) if (!c.ok && c.level === 'error') out.push({ kind: 'check_failed', refId: c.id });
   return out;
 }
@@ -330,7 +340,7 @@ export function runChecks(state: State, nowIso: string): Check[] {
   // Kilos bought − kilos delivered = kilos on hand.
   const bought = purchases.reduce((s, p) => s + p.grossG, 0);
   const delivered = loads.reduce((s, d) => s + (d.loadedG ?? 0), 0);
-  checks.push({ id: 'stock_adds_up', ok: bought - delivered === stock.onHandG && bought === stock.boughtG, level: 'error', refs: [] });
+  checks.push({ id: 'stock_adds_up', ok: bought - delivered + stock.driedG + stock.countedG === stock.onHandG && bought === stock.boughtG, level: 'error', refs: [] });
   checks.push({ id: 'stock_not_negative', ok: !stock.wentNegative && stock.onHandG >= 0, level: 'error', refs: [] });
 
   // Money in − money out = cash, and each holder's cash sums to it.
