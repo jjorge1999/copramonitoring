@@ -3,7 +3,7 @@
 The newest changes first, in plain words.
 
 ## December 28, evening
-- **Setup is tidier.** Under each person, only the phones that are signed in show. Signed-out phones sit in a closed **Signed-out phones** line; tap it to see them.
+- **Setup is tidier.** Under each person, only the phones that are signed in show. Signed-out phones sit in a closed **Signed-out phones** line; tap it to see them. An old phone now says when it was signed out, not "removed", so it no longer looks as if the person was removed.
 - **Tablet PIN.** The tablet has its own PIN, separate from your phone PIN. Set it on your phone: More, then Settings, then **Set my PIN for the site tablet**. The tablet now picks it up right away.
 - **Update now.** In More, then Settings, the App version card shows which version your phone has. Tap **Update now** to get the newest one straight away.
 - **Android app.** In More there is now an Android app card on every phone. It's for Android phones only; on an iPhone or iPad, keep using Copra from the home screen.
