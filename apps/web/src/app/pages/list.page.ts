@@ -35,6 +35,8 @@ interface Row {
   main: string;
   side: string;
   sub: string;
+  /** Extra detail shown only where there is room (iPad, computer), so a phone row stays short. */
+  extra?: string;
   voided?: boolean;
   /** Set when this person may mark the entry a mistake. */
   voidTarget?: 'purchase' | 'delivery' | 'money_entry' | 'advance';
@@ -72,29 +74,40 @@ interface Row {
         <button type="button" class="btn primary big" (click)="finish()">{{ 'common.done' | t }}</button>
       } @else {
       @if (canDelete()) {
-        @if (selecting()) {
-          <p class="hint">{{ 'del.hint' | t }}</p>
-          <button type="button" class="btn small" (click)="stopSelect()">{{ 'del.stop' | t }}</button>
-        } @else {
-          <button type="button" class="btn small" (click)="selecting.set(true)">{{ 'del.select' | t }}</button>
-        }
+        <div class="tool-row">
+          @if (selecting()) {
+            <span class="hint">{{ 'del.hint' | t }}</span>
+            <button type="button" class="btn small" (click)="stopSelect()">{{ 'del.stop' | t }}</button>
+          } @else {
+            <button type="button" class="btn small" (click)="selecting.set(true)">{{ 'del.select' | t }}</button>
+          }
+        </div>
       }
-      @for (s of summary(); track s.label) {
+      @for (s of summaryMain(); track s.label) {
         <div class="line" [class.strong]="s.strong">
           <span>{{ s.label }}</span>
           <span>{{ s.value }}</span>
         </div>
       }
+      @if (summaryMore().length) {
+        <!-- The other totals wait behind a tap, so the list starts near the top. -->
+        <details class="more-details">
+          <summary>{{ 'list.details' | t }}</summary>
+          @for (s of summaryMore(); track s.label) {
+            <div class="line">
+              <span>{{ s.label }}</span>
+              <span>{{ s.value }}</span>
+            </div>
+          }
+        </details>
+      }
       <ul class="rows">
         @for (r of rows(); track r.id) {
           <li [class.voided]="r.voided" [class.picked]="picked().has(r.id)">
-            @if (selecting() && r.voidTarget) {
-              <label class="pick">
-                <input type="checkbox" [checked]="picked().has(r.id)" (change)="toggle(r.id)" />
-                <span>{{ 'del.pick' | t }}</span>
-              </label>
-            }
             <div class="row-main">
+              @if (selecting() && r.voidTarget) {
+                <input class="pick-box" type="checkbox" [attr.aria-label]="'del.pick' | t" [checked]="picked().has(r.id)" (change)="toggle(r.id)" />
+              }
               @if (r.link) {
                 <a [routerLink]="r.link">{{ r.main }}</a>
               } @else {
@@ -102,7 +115,7 @@ interface Row {
               }
               <strong>{{ r.side }}</strong>
             </div>
-            <small>{{ r.sub }}</small>
+            <small>{{ r.sub }}@if (r.extra) {<span class="wide-only"> · {{ r.extra }}</span>}</small>
             @if (r.payBack) {
               <a class="btn small" [routerLink]="r.payBack">{{ 'pb.btn' | t }}</a>
             }
@@ -258,6 +271,16 @@ export class ListPage {
     }
   });
 
+  /** The main totals stay in view; when there are both, the other lines fold under Details. */
+  readonly summaryMain = computed(() => {
+    const all = this.summary();
+    return all.some((x) => x.strong) ? all.filter((x) => x.strong) : all;
+  });
+  readonly summaryMore = computed(() => {
+    const all = this.summary();
+    return all.some((x) => x.strong) ? all.filter((x) => !x.strong) : [];
+  });
+
   /** Deleted entries leave the lists; owners see them under Deleted entries. */
   readonly rows = computed<Row[]>(() => (this.kind() === 'deleted' ? this.allRows() : this.allRows().filter((r) => !r.voided)));
 
@@ -274,11 +297,12 @@ export class ListPage {
             const who = e.fromHolder && e.toHolder ? `${nameOf(s, e.fromHolder)} → ${nameOf(s, e.toHolder)}` : nameOf(s, e.fromHolder ?? e.toHolder);
             return {
               id: e.id,
-              main: `${t(`cat.${e.category}` as Key)}${e.note ? ` · ${e.note}` : ''}`,
+              main: `${t(`cat.${e.category}` as Key)}${e.linkType === 'shareholder' ? ` · ${nameOf(s, e.linkId)}` : ''}${e.note ? ` · ${e.note}` : ''}`,
               side: l.effectCents ? `${l.effectCents > 0 ? '+' : '−'}${pesos(Math.abs(l.effectCents))}` : pesos(e.amountCents),
-              sub: `${dateTime(e.date)} · ${who} · ${t('list.balance', { amount: pesos(l.runningCents) })}`,
+              sub: `${dateTime(e.date)} · ${who}`,
+              extra: t('list.balance', { amount: pesos(l.runningCents) }),
               // A cash payback can go on its own; other linked lines go with their purchase, sale or advance.
-              voidTarget: !e.linkType || e.linkType === 'worker' || e.category === 'advance_repaid' ? (this.canVoid(e.createdBy, e.createdAt) ? 'money_entry' : undefined) : undefined,
+              voidTarget: !e.linkType || e.linkType === 'worker' || e.linkType === 'shareholder' || e.category === 'advance_repaid' ? (this.canVoid(e.createdBy, e.createdAt) ? 'money_entry' : undefined) : undefined,
             };
           });
       case 'stock':
@@ -289,7 +313,8 @@ export class ListPage {
             id: p.id,
             main: `${p.ticketNo} · ${nameOf(s, p.farmerId)}`,
             side: kg(p.grossG),
-            sub: `${dateTime(p.createdAt)} · ${t(p.mode === 'pickup' ? 'buy.pickup' : 'buy.delivered')} · ${pct(p.moistureTenths)} · ${perKg(p.priceCentsPerKg)} · ${pesos(p.amountCents)}${p.haulerId ? ` · ${nameOf(s, p.haulerId)}` : ''}${p.voidReason ? ` · ${t('list.voided', { why: p.voidReason })}` : ''}`,
+            sub: `${dateTime(p.createdAt)} · ${pesos(p.amountCents)}${p.voidReason ? ` · ${t('list.voided', { why: p.voidReason })}` : ''}`,
+            extra: `${t(p.mode === 'pickup' ? 'buy.pickup' : 'buy.delivered')} · ${pct(p.moistureTenths)} · ${perKg(p.priceCentsPerKg)}${p.haulerId ? ` · ${nameOf(s, p.haulerId)}` : ''}`,
             voided: !!p.voidedAt,
             voidTarget: this.canVoid(p.createdBy, p.createdAt) ? 'purchase' : undefined,
             link: ['/receipt', 'purchase', p.id],
@@ -392,8 +417,8 @@ export class ListPage {
       out.push({ id: p.id, at: p.voidedAt!, main: `${t('del.k_purchase')} · ${p.ticketNo} · ${nameOf(s, p.farmerId)}`, side: `${kg(p.grossG)} · ${pesos(p.amountCents)}`, sub: `${dateTime(p.createdAt)} · ${by(p)}` });
     for (const d of s.delivery.filter((x) => x.voidedAt))
       out.push({ id: d.id, at: d.voidedAt!, main: `${t('del.k_delivery')} · ${d.ticketNo} · ${nameOf(s, d.buyerId)}`, side: d.loadedG != null ? kg(d.loadedG) : '', sub: `${dateTime(d.createdAt)} · ${by(d)}` });
-    for (const e of s.money_entry.filter((x) => x.voidedAt && (!x.linkType || x.linkType === 'worker' || x.category === 'advance_repaid')))
-      out.push({ id: e.id, at: e.voidedAt!, main: `${t(`cat.${e.category}` as Key)}${e.note ? ` · ${e.note}` : ''}`, side: pesos(e.amountCents), sub: `${dateTime(e.date)} · ${by(e)}` });
+    for (const e of s.money_entry.filter((x) => x.voidedAt && (!x.linkType || x.linkType === 'worker' || x.linkType === 'shareholder' || x.category === 'advance_repaid')))
+      out.push({ id: e.id, at: e.voidedAt!, main: `${t(`cat.${e.category}` as Key)}${e.linkType === 'shareholder' ? ` · ${nameOf(s, e.linkId)}` : ''}${e.note ? ` · ${e.note}` : ''}`, side: pesos(e.amountCents), sub: `${dateTime(e.date)} · ${by(e)}` });
     for (const a of s.advance.filter((x) => x.voidedAt))
       out.push({ id: a.id, at: a.voidedAt!, main: `${t('del.k_advance')} · ${nameOf(s, a.partyId)}`, side: pesos(a.amountCents), sub: `${dateTime(a.createdAt)} · ${by(a)}` });
     for (const l of s.time_log.filter((x) => x.voidedAt))

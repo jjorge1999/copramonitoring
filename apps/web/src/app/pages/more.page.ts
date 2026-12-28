@@ -55,6 +55,7 @@ import { APK_URL, InstallService } from '../core/install.service';
         <a class="btn big" routerLink="/list/advances">{{ 'list.advances' | t }}</a>
         @if (session.isOwner()) {
           <a class="btn big" routerLink="/list/health">{{ 'list.health' | t }}</a>
+          <a class="btn big" routerLink="/shareholders">{{ 'more.shareholders' | t }}</a>
           <a class="btn big" routerLink="/list/deleted">{{ 'list.deleted' | t }}</a>
           <a class="btn big" routerLink="/pca">{{ 'pca.title' | t }}</a>
         }

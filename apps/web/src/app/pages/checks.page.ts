@@ -16,10 +16,10 @@ import { TopBar, errorKey } from '../ui/ui';
     <main class="page">
       <ul class="rows">
         @for (c of checks(); track c.id) {
-          <li [class.bad]="!c.ok && c.level === 'error'" [class.warnrow]="!c.ok && c.level === 'warn'">
-            <div class="row-main">
+          <li class="check-row" [class.bad]="!c.ok && c.level === 'error'" [class.warnrow]="!c.ok && c.level === 'warn'">
+            <div class="check-main">
+              <span class="check-icon" [class.ok]="c.ok" [class.warn]="!c.ok && c.level === 'warn'" [class.bad]="!c.ok && c.level === 'error'" aria-hidden="true">{{ c.ok ? '✓' : c.level === 'error' ? '✗' : '!' }}</span>
               <span>{{ c.label }}</span>
-              <strong>{{ c.ok ? '✓' : c.level === 'error' ? '✗' : '!' }}</strong>
             </div>
             @if (!c.ok && c.refs.length) {
               <small>{{ 'checks.records' | t: { n: c.refs.length } }}</small>

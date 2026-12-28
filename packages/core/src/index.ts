@@ -14,4 +14,5 @@ export * from './summary';
 export * from './escpos';
 export * from './dashboard';
 export * from './people';
+export * from './shares';
 export * from './commands';

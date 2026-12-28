@@ -34,6 +34,9 @@ const ALERT_LINK: Record<AlertKind, string> = {
   large_expense: '/summary',
 };
 
+/** This phone's choice to show the This month card open or folded. */
+const MONTH_OPEN_KEY = 'copra.month_open';
+
 @Component({
   selector: 'app-home',
   imports: [TPipe, RouterLink, FitText],
@@ -52,18 +55,10 @@ const ALERT_LINK: Record<AlertKind, string> = {
       </p>
 
       @if (news(); as n) {
-        <!-- Once after an update: what changed, closed with one OK. -->
-        <section class="card news-note">
-          <p class="sentence">{{ 'news.note' | t }}</p>
-          <ul class="news">
-            @for (i of n.items; track i) {
-              <li><strong>{{ i }}</strong></li>
-            }
-          </ul>
-          <div class="yes-no">
-            <a class="btn" routerLink="/whats-new" (click)="seenNews()">{{ 'news.more' | t }}</a>
-            <button type="button" class="btn yes" (click)="seenNews()">{{ 'common.ok' | t }}</button>
-          </div>
+        <!-- Once after an update: one short row, the list behind a tap. -->
+        <section class="card news-note news-bar">
+          <a class="news-text" routerLink="/whats-new" (click)="seenNews()"><strong>{{ 'news.short' | t }}</strong> {{ n.items[0] }}@if (n.items.length > 1) { {{ 'news.and_more' | t: { n: n.items.length - 1 } }}} ›</a>
+          <button type="button" class="btn small yes" (click)="seenNews()">{{ 'common.ok' | t }}</button>
         </section>
       }
       <section class="tiles" data-fit-group>
@@ -74,23 +69,6 @@ const ALERT_LINK: Record<AlertKind, string> = {
           </a>
         }
       </section>
-
-      <!-- Owners: where the profit comes from, so buying never reads as all expense. -->
-      @if (month(); as m) {
-        <section class="card month">
-          <h2>{{ 'home.month' | t }}</h2>
-          <dl class="readback">
-            <div class="line"><dt>{{ 'home.m_in' | t }}</dt><dd class="tone-good">+{{ pesos(m.salesCents) }}</dd></div>
-            @if (m.interestCents) {
-              <div class="line"><dt>{{ 'home.m_interest' | t }}</dt><dd class="tone-good">+{{ pesos(m.interestCents) }}</dd></div>
-            }
-            <div class="line"><dt>{{ 'home.m_cost' | t }}</dt><dd>−{{ pesos(m.copraCostCents) }}</dd></div>
-            <div class="line"><dt>{{ 'home.m_other' | t }}</dt><dd>−{{ pesos(m.otherCents) }}</dd></div>
-            <div class="line strong"><dt>{{ 'home.m_profit' | t }}</dt><dd [class]="m.profitCents < 0 ? 'tone-bad' : 'tone-good'">{{ pesos(m.profitCents) }}</dd></div>
-          </dl>
-          <p class="hint">{{ 'home.m_stock' | t: { kg: weight(m.stockG), amount: pesos(m.stockValueCents) } }}</p>
-        </section>
-      }
 
       @for (h of toHandOver(); track h.id) {
         <a class="alert" [routerLink]="['/advance', h.id, 'sign']">{{ h.text }}</a>
@@ -108,6 +86,31 @@ const ALERT_LINK: Record<AlertKind, string> = {
         <a class="action cash" routerLink="/cash-out">{{ 'home.cash_out' | t }}</a>
         <a class="action advance" routerLink="/advance">{{ 'home.advance' | t }}</a>
       </nav>
+
+      <!-- Owners: where the profit comes from, so buying never reads as all expense. -->
+      @if (month(); as m) {
+        <section class="card month" [class.closed]="!monthOpen()">
+          <button type="button" class="fold" [attr.aria-expanded]="monthOpen()" [attr.aria-label]="(monthOpen() ? 'home.month_close' : 'home.month_open') | t" (click)="toggleMonth()">
+            <h2>{{ 'home.month' | t }}</h2>
+            <span class="fold-arrow" aria-hidden="true">{{ monthOpen() ? '▾' : '▸' }}</span>
+          </button>
+          <dl class="readback">
+            @if (monthOpen()) {
+            <div class="line"><dt>{{ 'home.m_in' | t }}</dt><dd class="tone-good">+{{ pesos(m.salesCents) }}</dd></div>
+            @if (m.interestCents) {
+              <div class="line"><dt>{{ 'home.m_interest' | t }}</dt><dd class="tone-good">+{{ pesos(m.interestCents) }}</dd></div>
+            }
+            <div class="line"><dt>{{ 'home.m_cost' | t }}</dt><dd>−{{ pesos(m.copraCostCents) }}</dd></div>
+            <div class="line"><dt>{{ 'home.m_other' | t }}</dt><dd>−{{ pesos(m.otherCents) }}</dd></div>
+            }
+            <div class="line strong"><dt>{{ 'home.m_profit' | t }}</dt><dd [class]="m.profitCents < 0 ? 'tone-bad' : 'tone-good'">{{ pesos(m.profitCents) }}</dd></div>
+          </dl>
+          @if (monthOpen()) {
+            <p class="hint">{{ 'home.m_stock' | t: { kg: weight(m.stockG), amount: pesos(m.stockValueCents) } }}</p>
+          }
+        </section>
+      }
+
 
       <!-- On an iPad held sideways or a computer, the room below shows this week and the latest buying. -->
       <section class="home-more-room">
@@ -143,7 +146,7 @@ const ALERT_LINK: Record<AlertKind, string> = {
         </div>
       </section>
 
-      <a class="check-line" [class.bad]="!checksOk()" routerLink="/checks">{{ (checksOk() ? 'home.checks_ok' : 'home.checks_bad') | t }}</a>
+      <a class="check-line" [class.bad]="!checksOk()" routerLink="/checks"><span class="check-icon" aria-hidden="true">{{ checksOk() ? '✓' : '!' }}</span><span class="check-text">{{ (checksOk() ? 'home.checks_ok' : 'home.checks_bad') | t }}</span></a>
       <a class="btn big home-more" routerLink="/more">{{ 'home.more' | t }}</a>
     </main>
   `,
@@ -160,6 +163,14 @@ export class HomePage {
     const first = s.find((x) => x.items.length)!;
     this.news.set({ version, items: first.items.slice(0, 4).map((i) => i.lead || i.text) });
   });
+
+  /** The This month card starts folded to its profit line (the Profit tile already shows it); each phone remembers. */
+  readonly monthOpen = signal(localStorage.getItem(MONTH_OPEN_KEY) === '1');
+  toggleMonth() {
+    const open = !this.monthOpen();
+    this.monthOpen.set(open);
+    localStorage.setItem(MONTH_OPEN_KEY, open ? '1' : '0');
+  }
 
   seenNews() {
     const n = this.news();
