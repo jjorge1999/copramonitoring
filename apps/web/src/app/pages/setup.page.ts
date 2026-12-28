@@ -340,7 +340,7 @@ export class SetupPage {
   deviceLine(d: AdminDevice): string {
     const parts = [d.code, deviceKind(d.name)];
     if (d.created_at) parts.push(this.i18n.t('setup.added_on', { date: shortDate(d.created_at) }));
-    if (d.revoked_at) parts.push(this.i18n.t('setup.removed'));
+    if (d.revoked_at) parts.push(this.i18n.t('setup.removed', { date: shortDate(d.revoked_at) }));
     else if (d.last_seen_at) parts.push(this.i18n.t('setup.last_used', { date: shortDate(d.last_seen_at) }));
     return parts.join(' · ');
   }

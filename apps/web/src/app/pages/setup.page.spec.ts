@@ -100,7 +100,8 @@ describe('setup: editing and removing people', () => {
     const old = c.querySelector('details.old-devices') as HTMLDetailsElement;
     expect(old.open).toBe(false);
     expect(old.querySelector('summary')?.textContent?.trim()).toBe('Signed-out phones (1)');
-    expect(old.textContent).toContain('old phone');
+    expect(old.textContent).toContain('signed out Dec 21');
+    expect(old.textContent).not.toContain('removed');
     expect(old.querySelector('button')).toBeNull();
     expect(card('Nanay').querySelector('details.old-devices')).toBeNull();
   });
