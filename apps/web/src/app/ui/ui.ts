@@ -294,3 +294,17 @@ export function errorKey(code: string): Key {
   ];
   return (known.includes(code) ? `err.${code}` : 'err.other') as Key;
 }
+
+/**
+ * What a number means, shown by colour and by a small mark, so colour is
+ * never the only sign: good (money in, profit) green with ▲, bad (money out,
+ * a loss, below zero) red with ▼, warn (something to look at) amber with !.
+ */
+export type Tone = 'good' | 'bad' | 'warn';
+export const TONE_MARK: Record<Tone, string> = { good: '▲', bad: '▼', warn: '!' };
+
+/** Above zero is good, below zero is bad, zero has no tone. */
+export function signTone(n: number | null | undefined): Tone | undefined {
+  if (n == null || n === 0) return undefined;
+  return n > 0 ? 'good' : 'bad';
+}

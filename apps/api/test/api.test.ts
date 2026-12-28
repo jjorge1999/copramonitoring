@@ -102,6 +102,18 @@ describe('setting up phones', () => {
     expect((await call('GET', '/api/state', { token: nanay.token })).status).toBe(401);
   });
 
+  it('lets a phone sign itself out, so another person can set it up', async () => {
+    await person('Nanay', 'owner');
+    const mgr = await person('Manager', 'manager');
+    expect((await call('POST', '/api/sign-out')).status).toBe(401);
+    expect((await call('POST', '/api/sign-out', { token: mgr.token })).data).toEqual({ ok: true });
+    expect((await call('GET', '/api/state', { token: mgr.token })).status).toBe(401);
+    const list = await call('GET', '/api/admin/users', { admin: true });
+    expect(list.data.devices.find((d: any) => d.user_id === mgr.id).revoked_at).toBeTruthy();
+    // The person stays; only that phone is signed out.
+    expect(list.data.users.find((u: any) => u.id === mgr.id).disabled_at).toBeNull();
+  });
+
   it('answers the app origin for CORS and no other', async () => {
     const ok = await worker.fetch(new Request('https://api.test/api/health', { headers: { origin: 'https://copra.example' } }), env);
     expect(ok.headers.get('access-control-allow-origin')).toBe('https://copra.example');

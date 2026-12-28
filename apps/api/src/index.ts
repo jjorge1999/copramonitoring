@@ -4,6 +4,7 @@
  *   POST /api/enroll                 one-time setup code → device token
  *   GET  /api/state                  the whole book for the app (device token)
  *   POST /api/commands               entries from the app's outbox (device token)
+ *   POST /api/sign-out               this phone signs itself out (device token)
  *   /api/admin/session               admin key → 30-day setup-screen session (X-Admin-Session)
  *   /api/admin/...                   Jomz's setup screen (X-Admin-Key or X-Admin-Session): people, phones,
  *                                    edit a person, remove a person (kept for past records
@@ -265,6 +266,13 @@ async function postCommands(env: Env, req: Request): Promise<Response> {
   return json({ results, serverTime: new Date().toISOString() });
 }
 
+/** A phone signs itself out: its token stops working, like a phone Jomz removed. */
+async function signOut(env: Env, req: Request): Promise<Response> {
+  const d = await device(env, req);
+  await env.DB.prepare('UPDATE device SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL').bind(new Date().toISOString(), d.id).run();
+  return json({ ok: true });
+}
+
 // ---- people (admin) --------------------------------------------------------
 
 interface UserRow {
@@ -424,6 +432,7 @@ export default {
       else if (req.method === 'POST' && path === '/api/enroll') res = await enroll(env, req);
       else if (req.method === 'GET' && path === '/api/state') res = await getState(env, req);
       else if (req.method === 'POST' && path === '/api/commands') res = await postCommands(env, req);
+      else if (req.method === 'POST' && path === '/api/sign-out') res = await signOut(env, req);
       else if (path.startsWith('/api/admin/')) res = await adminRoute(env, req, path);
       else throw new HttpError(404, 'not_found');
       for (const [k, v] of Object.entries(headers)) res.headers.set(k, v);
