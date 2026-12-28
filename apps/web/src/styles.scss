@@ -73,6 +73,29 @@
   box-sizing: border-box;
 }
 
+/*
+ * No zoom on a quick double tap (older thumbs often tap twice), while
+ * pinch-to-zoom keeps working for anyone who needs bigger text. The
+ * viewport tag deliberately has no maximum-scale or user-scalable=no.
+ */
+html,
+body,
+a,
+button,
+input,
+select,
+textarea,
+label,
+[role='button'] {
+  touch-action: manipulation;
+}
+/* iPhones zoom into any field whose text is under 16px; keep every field at 16px or more. */
+input,
+select,
+textarea {
+  font-size: max(16px, 1em);
+}
+
 body {
   margin: 0;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
