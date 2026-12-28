@@ -5,6 +5,7 @@ import { I18n } from './core/i18n';
 import { SessionService } from './core/session.service';
 import { UpdatesService } from './core/updates.service';
 import { InstallService } from './core/install.service';
+import { installAppFeel } from './core/app-feel';
 
 @Component({
   selector: 'app-root',
@@ -30,6 +31,7 @@ export class App {
     inject(UpdatesService).start();
     // Catch Android's install prompt early; it fires once, soon after the page opens.
     inject(InstallService);
+    installAppFeel();
     // When the phone locks while a screen is open (long time away, Lock now, phone removed), show the PIN screen.
     effect(() => {
       const s = this.session;

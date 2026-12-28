@@ -66,9 +66,9 @@ const ALERT_LINK: Record<AlertKind, string> = {
           </div>
         </section>
       }
-      <section class="tiles">
+      <section class="tiles" data-fit-group>
         @for (tile of tiles(); track tile.label) {
-          <a class="tile" data-fit-wide [class]="tile.tone ? 'tile tone-' + tile.tone : 'tile'" [routerLink]="tile.link">
+          <a class="tile" [class]="tile.tone ? 'tile tone-' + tile.tone : 'tile'" [routerLink]="tile.link">
             <span class="tile-value" [appFit]="tile.value">@if (tile.tone) {<span class="cue" aria-hidden="true">{{ mark[tile.tone] }}</span>}{{ tile.value }}</span>
             <span class="tile-label">{{ tile.label | t }}</span>
           </a>
