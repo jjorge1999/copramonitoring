@@ -349,6 +349,34 @@ a {
   border-bottom: 1px solid var(--line);
   color: var(--ink);
 }
+.top-titles {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* "You are here": Home › More › Farmers, each a big tap back up a level. */
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--s1);
+  font-size: 0.95rem;
+  line-height: 1.2;
+}
+.crumbs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  padding: 0 0.15em;
+  color: var(--green-ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+.crumb-sep {
+  color: var(--muted);
+}
 .top h1 {
   flex: 1;
   min-width: 0;

@@ -2,7 +2,8 @@ import { Component, DestroyRef, ElementRef, afterNextRender, computed, effect, i
 import { StepBackService } from './back';
 import { Location } from '@angular/common';
 import { inject } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { crumbsFor, type Crumb } from '../core/crumbs';
 import { parseNumber } from '../core/format';
 import { TPipe } from '../core/i18n';
 import type { Key } from '../core/dict';
@@ -18,7 +19,17 @@ import type { Key } from '../core/dict';
       } @else {
         <a class="top-back" routerLink="/" [attr.aria-label]="'common.home' | t">⌂</a>
       }
-      <h1>{{ title() }}</h1>
+      <div class="top-titles">
+        @if (crumbs.length) {
+          <nav class="crumbs" [attr.aria-label]="'common.you_are_here' | t">
+            @for (c of crumbs; track c.link) {
+              <a [routerLink]="c.link">{{ c.key | t }}</a>
+              <span class="crumb-sep" aria-hidden="true">›</span>
+            }
+          </nav>
+        }
+        <h1>{{ title() }}</h1>
+      </div>
     </header>
   `,
 })
@@ -27,6 +38,10 @@ export class TopBar {
   /** When set, Back calls this instead of going to the previous page (used for steps inside one screen). */
   back = input<(() => void) | null>(null);
   private location = inject(Location);
+  /** The pages above this one, each a tap away: Home › More › Farmers. */
+  readonly crumbs: Crumb[] = crumbsFor(
+    '/' + inject(ActivatedRoute).snapshot.pathFromRoot.flatMap((r) => r.url.map((u) => u.path)).join('/'),
+  );
 
   constructor() {
     // The phone's Back does the same as this one while a screen is part-way through.
