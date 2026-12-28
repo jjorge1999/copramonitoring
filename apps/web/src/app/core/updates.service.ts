@@ -72,6 +72,29 @@ export class UpdatesService {
     if (this.now() - this.started < START_WINDOW_MS || this.safePath(this.router.url)) this.doReload();
   }
 
+  /**
+   * The Update button in Settings: look now, and if a newer version is on the
+   * server, switch to it straight away. Says what it found otherwise.
+   */
+  async updateNow(): Promise<'reloading' | 'newest' | 'offline' | 'unavailable'> {
+    if (!this.sw?.isEnabled) return 'unavailable';
+    let found: boolean;
+    try {
+      found = await this.sw.checkForUpdate();
+    } catch {
+      return 'offline';
+    }
+    if (!found) return 'newest';
+    try {
+      await this.sw.activateUpdate();
+    } catch {
+      /* the reload below still loads the new version */
+    }
+    this.reloading = true;
+    this.reload();
+    return 'reloading';
+  }
+
   /** The site tablet registers whether it is on its idle start screen. */
   setIdleCheck(fn: (() => boolean) | null): void {
     this.idleCheck = fn;

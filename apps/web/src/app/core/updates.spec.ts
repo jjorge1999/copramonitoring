@@ -113,3 +113,29 @@ describe('phone names on the setup screen', () => {
     expect(shortDate('2025-12-31T20:00:00Z', new Date('2026-12-28T08:00:00Z'))).toBe('Jan 1');
   });
 });
+
+describe('the Update now button', () => {
+  it('switches to a newer version straight away, even mid-entry', async () => {
+    const t = setup();
+    await t.router.navigateByUrl('/buy');
+    t.sw.checkForUpdate = async () => true;
+    expect(await t.updates.updateNow()).toBe('reloading');
+    expect(t.sw.activated).toBe(1);
+    expect(t.reloads()).toBe(1);
+  });
+
+  it('says so when the phone already has the newest version', async () => {
+    const t = setup();
+    expect(await t.updates.updateNow()).toBe('newest');
+    expect(t.reloads()).toBe(0);
+  });
+
+  it('says there is no signal when the check fails', async () => {
+    const t = setup();
+    t.sw.checkForUpdate = async () => {
+      throw new Error('offline');
+    };
+    expect(await t.updates.updateNow()).toBe('offline');
+    expect(t.reloads()).toBe(0);
+  });
+});

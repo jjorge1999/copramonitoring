@@ -2,7 +2,9 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { setting, type SettingKey } from '@copra/core';
 import { newPinHash, pinTooEasy } from '../core/pin';
 import { BooksService } from '../core/books.service';
-import { parseNumber } from '../core/format';
+import { dateTime, parseNumber } from '../core/format';
+import { BUILT_AT } from '../core/build-info';
+import { UpdatesService } from '../core/updates.service';
 import type { Key } from '../core/dict';
 import { I18n, LANGS, TPipe } from '../core/i18n';
 import { LOCK_AFTER, SessionService, type LockAfter } from '../core/session.service';
@@ -88,6 +90,17 @@ interface Field {
         <button type="button" class="btn big" (click)="session.addFingerprint()">{{ 'welcome.finger_yes' | t }}</button>
       }
       <p class="hint">{{ 'settings.device' | t: { name: session.me()?.name ?? '', code: session.me()?.deviceCode ?? '' } }}</p>
+
+      <section class="card update">
+        <p class="q-text">{{ 'update.title' | t }}</p>
+        <p class="hint">{{ version() }}</p>
+        <button type="button" class="btn primary big" [disabled]="updating()" (click)="updateNow()">
+          {{ (updating() ? 'update.checking' : 'update.button') | t }}
+        </button>
+        @if (updateNote()) {
+          <p class="hint">{{ $any(updateNote()) | t }}</p>
+        }
+      </section>
     </main>
   `,
 })
@@ -97,6 +110,21 @@ export class SettingsPage {
   private books = inject(BooksService);
   readonly langs = LANGS;
   readonly saved = signal(false);
+  private updates = inject(UpdatesService);
+  readonly updating = signal(false);
+  readonly updateNote = signal<Key | ''>('');
+  readonly version = computed(() =>
+    BUILT_AT ? this.i18n.t('update.version', { when: dateTime(BUILT_AT) }) : this.i18n.t('update.version_dev'),
+  );
+
+  /** Look for a newer version now and switch to it, so nobody has to wait or reinstall. */
+  async updateNow() {
+    this.updating.set(true);
+    this.updateNote.set('');
+    const r = await this.updates.updateNow();
+    this.updating.set(false);
+    if (r !== 'reloading') this.updateNote.set(`update.${r}` as Key);
+  }
   readonly error = signal('');
   readonly changingPin = signal(false);
   readonly tabletPinStep = signal<'none' | 'first' | 'again'>('none');
@@ -174,7 +202,6 @@ export class SettingsPage {
     this.firstTabletPin = '';
     this.tabletPinStep.set('none');
     this.pinError.set(r.ok ? '' : this.i18n.t(errorKey(r.error)));
-    this.saved.set(r.ok);
   }
 
   async newPin(pin: string) {
