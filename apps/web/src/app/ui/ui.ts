@@ -14,10 +14,13 @@ import type { Key } from '../core/dict';
   imports: [TPipe, RouterLink],
   template: `
     <header class="top">
+      <!-- A big, labelled Back on every inner page: the installed app has no browser Back. -->
       @if (back()) {
-        <button type="button" class="top-back" (click)="goBack()" [attr.aria-label]="'common.back' | t">‹</button>
+        <button type="button" class="top-back" (click)="goBack()"><span class="top-back-arrow" aria-hidden="true">‹</span>{{ 'common.back' | t }}</button>
+      } @else if (parent) {
+        <a class="top-back" [routerLink]="parent.link"><span class="top-back-arrow" aria-hidden="true">‹</span>{{ 'common.back' | t }}</a>
       } @else {
-        <a class="top-back" routerLink="/" [attr.aria-label]="'common.home' | t">⌂</a>
+        <a class="top-back" routerLink="/"><span class="top-back-arrow" aria-hidden="true">‹</span>{{ 'common.home' | t }}</a>
       }
       <div class="top-titles">
         @if (crumbs.length) {
@@ -42,6 +45,8 @@ export class TopBar {
   readonly crumbs: Crumb[] = crumbsFor(
     '/' + inject(ActivatedRoute).snapshot.pathFromRoot.flatMap((r) => r.url.map((u) => u.path)).join('/'),
   );
+  /** Where Back goes when the page isn't part-way through: one level up. */
+  readonly parent: Crumb | null = this.crumbs.at(-1) ?? null;
 
   constructor() {
     // The phone's Back does the same as this one while a screen is part-way through.

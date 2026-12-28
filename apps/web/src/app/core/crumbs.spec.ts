@@ -35,5 +35,9 @@ describe('breadcrumbs', () => {
       ['Farmers and statements', '/farmers'],
     ]);
     expect(el.querySelector('h1')?.textContent).toBe('Pedro Santos');
+    // A labelled Back goes one level up, to the farmers list.
+    const back = el.querySelector('.top-back')!;
+    expect(back.textContent?.replace('‹', '').trim()).toBe('Back');
+    expect(back.getAttribute('href')).toBe('/farmers');
   });
 });
