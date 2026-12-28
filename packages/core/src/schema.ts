@@ -60,6 +60,10 @@ export const COLUMNS: { readonly [T in TableName]: readonly string[] } = {
     'id', 'countedAt', 'countedG', 'systemG', 'note', 'acceptedAt', 'acceptedBy', 'createdBy', 'createdAt', 'syncedAt',
     'voidedAt', 'voidedBy', 'voidReason',
   ],
+  pay_adjustment: [
+    'id', 'workerId', 'date', 'amountCents', 'reason', 'estimateKg', 'actualKg', 'status', 'createdBy', 'createdAt',
+    'decidedBy', 'decidedAt', 'voidedAt', 'voidedBy', 'voidReason',
+  ],
 };
 
 /** Primary key column of each table. */

@@ -12,11 +12,13 @@ import {
   tabletJobs,
   type AppUser,
   type LoadingJob,
+  type PayType,
   type TimeType,
   type Worker,
   type WorkerRate,
 } from '@copra/core';
 import { BooksService } from '../core/books.service';
+import { acceptKey, acceptRate, rateText } from '../core/pay-text';
 import type { Key } from '../core/dict';
 import { date, dateTime, pesos, time } from '../core/format';
 import { I18n, LANGS, TPipe } from '../core/i18n';
@@ -194,7 +196,10 @@ function initials(name: string): string {
               <div class="line"><dt>{{ 'tab.rec_days' | t }}</dt><dd>{{ r.daysWorked }}</dd></div>
               <div class="line"><dt>{{ 'tab.rec_pay' | t }}</dt><dd>{{ pesos(r.earnedCents) }}</dd></div>
               <div class="line"><dt>{{ 'tab.rec_advance' | t }}</dt><dd>{{ pesos(r.advanceOwedCents) }}</dd></div>
-              <div class="line"><dt>{{ 'tab.rec_rate' | t }}</dt><dd>{{ r.rateCents != null ? pesos(r.rateCents) : '—' }}</dd></div>
+              <div class="line"><dt>{{ 'tab.rec_rate' | t }}</dt><dd>{{ r.rateCents != null && r.payType ? rateLabel(r.payType, r.rateCents) : '—' }}</dd></div>
+              @for (x of r.extras; track $index) {
+                <div class="line"><dt>{{ 'tab.rec_extra' | t: { date: date(x.date) } }}<br /><small>{{ x.reason }}</small></dt><dd>+{{ pesos(x.amountCents) }}</dd></div>
+              }
             </dl>
             <p class="hint">{{ 'tab.rec_closes' | t }}</p>
           }
@@ -406,8 +411,12 @@ export class TabletPage {
 
   readonly rateText = computed(() => {
     const r = this.openRateRow();
-    return r ? this.i18n.t('workers.accept_day', { name: this.loader()?.name ?? '', rate: `${pesos(r.rateCents)}/${this.i18n.t('workers.day')}` }) : '';
+    return r ? this.i18n.t(acceptKey(r.payType), { name: this.loader()?.name ?? '', rate: acceptRate(r) }) : '';
   });
+
+  rateLabel(payType: PayType, rateCents: number): string {
+    return rateText(this.i18n, { payType, rateCents });
+  }
 
   readonly openJobs = computed(() => {
     const w = this.loader();

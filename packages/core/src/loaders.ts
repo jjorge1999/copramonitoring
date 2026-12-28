@@ -7,7 +7,7 @@
 import { openAdvancesFor } from './advances';
 import { setting } from './dashboard';
 import { daysBetween, manilaDate } from './time';
-import { live, type State, type TimeLog, type TimeType, type Worker } from './types';
+import { live, type PayType, type State, type TimeLog, type TimeType, type Worker } from './types';
 import { acceptedRateAt, workerPay } from './workers';
 
 export type LoaderStatus = 'off' | 'working' | 'lunch' | 'break';
@@ -74,10 +74,87 @@ export interface WorkDay {
   /** Rate in effect at the first time in; 0 if none was accepted (the tablet does not allow that). */
   rateCents: number;
   rateId: string | null;
+  /** The scheme that rate is paid by. */
+  payType: PayType | null;
+  /** Trucks or jobs the loader marked done that day. */
+  jobs: number;
+  /** The loader's share of the kilos loaded that day (per kilo loaded). */
+  loadedKg: number;
+  /** Pay by the scheme: the day, half a day, the trucks or the kilos. */
+  basePayCents: number;
+  /** Approved extra pay for the day. */
+  extraCents: number;
+  /** basePayCents + extraCents: what the day earned. */
+  payCents: number;
+}
+
+/** A day of 5 hours or less on site (lunch and breaks not counted) pays half under the half-day scheme. */
+export const HALF_DAY_MINUTES = 5 * 60;
+
+type PayState = Pick<State, 'time_log' | 'worker_rate'> & Partial<Pick<State, 'loading_job' | 'loading_job_crew' | 'delivery' | 'pay_adjustment'>>;
+
+/**
+ * Jobs a loader marked done on each date, with their share of each job's kilos:
+ * a truck's loaded weight (or its target when not weighed yet), shared equally
+ * by everyone who marked that job done.
+ */
+function jobsByDate(state: PayState, workerId: string): Map<string, { jobs: number; kg: number }> {
+  const jobs = new Map(live(state.loading_job ?? []).map((j) => [j.id, j]));
+  const deliveries = new Map((state.delivery ?? []).filter((d) => !d.voidedAt).map((d) => [d.id, d]));
+  const crewSize = new Map<string, number>();
+  for (const c of state.loading_job_crew ?? []) crewSize.set(c.jobId, (crewSize.get(c.jobId) ?? 0) + 1);
+  const out = new Map<string, { jobs: number; kg: number }>();
+  for (const c of state.loading_job_crew ?? []) {
+    if (c.workerId !== workerId) continue;
+    const job = jobs.get(c.jobId);
+    if (!job) continue;
+    const truck = job.deliveryId ? deliveries.get(job.deliveryId) : undefined;
+    const kg = truck?.loadedG != null ? truck.loadedG / 1000 : (job.targetKg ?? truck?.targetKg ?? 0);
+    const d = manilaDate(c.doneAt);
+    const day = out.get(d) ?? { jobs: 0, kg: 0 };
+    day.jobs += 1;
+    day.kg += kg / (crewSize.get(job.id) || 1);
+    out.set(d, day);
+  }
+  return out;
+}
+
+/** What a day earns by the loader's scheme, before any extra. */
+export function basePay(payType: PayType | null, rateCents: number, day: { minutesOnSite: number | null; lunchMinutes: number; breakMinutes: number; jobs: number; loadedKg: number }): number {
+  switch (payType) {
+    case 'daily':
+      return rateCents;
+    case 'half_day': {
+      const worked = day.minutesOnSite == null ? null : day.minutesOnSite - day.lunchMinutes - day.breakMinutes;
+      return worked != null && worked <= HALF_DAY_MINUTES ? Math.round(rateCents / 2) : rateCents;
+    }
+    case 'per_truck':
+      return rateCents * day.jobs;
+    case 'per_kg_loaded':
+      return Math.round(rateCents * day.loadedKg);
+    default:
+      return 0;
+  }
+}
+
+/** Approved extra pay for a loader, by date. */
+function extraByDate(state: PayState, workerId: string): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const a of live(state.pay_adjustment ?? [])) {
+    if (a.workerId !== workerId || a.status !== 'approved') continue;
+    out.set(a.date, (out.get(a.date) ?? 0) + a.amountCents);
+  }
+  return out;
+}
+
+/** The suggested extra when a load was estimated and then weighed: rate × actual ÷ estimate − rate (never below 0). */
+export function suggestedExtra(dayPayCents: number, estimateKg: number, actualKg: number): number {
+  if (!(estimateKg > 0) || !(actualKg > 0) || !(dayPayCents > 0)) return 0;
+  return Math.max(0, Math.round((dayPayCents * actualKg) / estimateKg) - dayPayCents);
 }
 
 /** Days a loader worked between two dates (inclusive), oldest first. */
-export function workDays(state: Pick<State, 'time_log' | 'worker_rate'>, workerId: string, from: string, to: string): WorkDay[] {
+export function workDays(state: PayState, workerId: string, from: string, to: string): WorkDay[] {
   const byDate = new Map<string, TimeLog[]>();
   for (const l of live(state.time_log)) {
     if (l.workerId !== workerId) continue;
@@ -87,6 +164,8 @@ export function workDays(state: Pick<State, 'time_log' | 'worker_rate'>, workerI
     list.push(l);
     byDate.set(d, list);
   }
+  const jobDays = jobsByDate(state, workerId);
+  const extras = extraByDate(state, workerId);
   const out: WorkDay[] = [];
   for (const [date, raw] of [...byDate.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
     const logs = sortLogs(raw);
@@ -108,23 +187,36 @@ export function workDays(state: Pick<State, 'time_log' | 'worker_rate'>, workerI
       }
     }
     const rate = acceptedRateAt(state, workerId, firstIn.at);
+    const isLoaderRate = !!rate && rate.payType !== 'per_kg';
+    const rateCents = isLoaderRate ? rate.rateCents : 0;
+    const payType = isLoaderRate ? rate.payType : null;
+    const done = jobDays.get(date) ?? { jobs: 0, kg: 0 };
+    const minutesOnSite = lastOut ? Math.round((Date.parse(lastOut.at) - Date.parse(firstIn.at)) / 60000) : null;
+    const basePayCents = basePay(payType, rateCents, { minutesOnSite, lunchMinutes: lunch, breakMinutes: brk, jobs: done.jobs, loadedKg: done.kg });
+    const extraCents = extras.get(date) ?? 0;
     out.push({
       date,
       inAt: firstIn.at,
       outAt: lastOut?.at ?? null,
-      minutesOnSite: lastOut ? Math.round((Date.parse(lastOut.at) - Date.parse(firstIn.at)) / 60000) : null,
+      minutesOnSite,
       lunchMinutes: lunch,
       breakMinutes: brk,
-      rateCents: rate?.payType === 'daily' ? rate.rateCents : 0,
+      rateCents,
       rateId: rate?.id ?? null,
+      payType,
+      jobs: done.jobs,
+      loadedKg: Math.round(done.kg * 100) / 100,
+      basePayCents,
+      extraCents,
+      payCents: basePayCents + extraCents,
     });
   }
   return out;
 }
 
 /** Pay a loader earned from days worked, all time or within dates. */
-export function loaderEarned(state: Pick<State, 'time_log' | 'worker_rate'>, workerId: string, from = '0000-01-01', to = '9999-12-31'): number {
-  return workDays(state, workerId, from, to).reduce((s, d) => s + d.rateCents, 0);
+export function loaderEarned(state: PayState, workerId: string, from = '0000-01-01', to = '9999-12-31'): number {
+  return workDays(state, workerId, from, to).reduce((s, d) => s + d.payCents, 0);
 }
 
 export interface PaySheetRow {
@@ -133,7 +225,7 @@ export interface PaySheetRow {
   /** Haulers: kilos weighed on pickups they hauled this week. */
   hauledG: number;
   pickups: number;
-  /** Earned this week: days × each day's accepted rate, or hauling pay. */
+  /** Earned this week: each day's pay by the loader's scheme plus approved extra, or hauling pay. */
   earnedCents: number;
   /** Already paid on payslips for this week (gross). */
   paidCents: number;
@@ -169,7 +261,7 @@ export function paySheet(state: State, weekStart: string, nowIso: string): PaySh
     let earnedCents = 0;
     if (worker.kind === 'loader') {
       days = workDays(state, worker.id, weekStart, weekEnd);
-      earnedCents = days.reduce((s, d) => s + d.rateCents, 0);
+      earnedCents = days.reduce((s, d) => s + d.payCents, 0);
     } else {
       for (const p of live(state.purchase)) {
         if (p.haulerId !== worker.id) continue;
@@ -212,12 +304,15 @@ export interface MyRecord {
   earnedCents: number;
   /** Still owed on all of the loader's advances, interest included. */
   advanceOwedCents: number;
-  /** The accepted daily rate now. */
+  /** The accepted rate now, and its scheme. */
   rateCents: number | null;
+  payType: PayType | null;
+  /** Approved extra pay this week, with the reasons. */
+  extras: { date: string; amountCents: number; reason: string }[];
 }
 
 /** What a loader sees on the tablet's read-only My record screen. */
-export function myRecord(state: Pick<State, 'time_log' | 'worker_rate' | 'setting' | 'advance' | 'advance_repayment'>, workerId: string, nowIso: string): MyRecord {
+export function myRecord(state: PayState & Pick<State, 'setting' | 'advance' | 'advance_repayment'>, workerId: string, nowIso: string): MyRecord {
   const week = payWeekOf(state, manilaDate(nowIso));
   const days = workDays(state, workerId, week.start, week.end);
   const rate = acceptedRateAt(state, workerId, nowIso);
@@ -225,9 +320,13 @@ export function myRecord(state: Pick<State, 'time_log' | 'worker_rate' | 'settin
     weekStart: week.start,
     weekEnd: week.end,
     daysWorked: days.length,
-    earnedCents: days.reduce((s, d) => s + d.rateCents, 0),
+    earnedCents: days.reduce((s, d) => s + d.payCents, 0),
     advanceOwedCents: openAdvancesFor(state, 'worker', workerId, null, nowIso).reduce((s, b) => s + b.balanceCents, 0),
-    rateCents: rate?.payType === 'daily' ? rate.rateCents : null,
+    rateCents: rate && rate.payType !== 'per_kg' ? rate.rateCents : null,
+    payType: rate && rate.payType !== 'per_kg' ? rate.payType : null,
+    extras: live(state.pay_adjustment ?? [])
+      .filter((a) => a.workerId === workerId && a.status === 'approved' && a.date >= week.start && a.date <= week.end)
+      .map((a) => ({ date: a.date, amountCents: a.amountCents, reason: a.reason })),
   };
 }
 
@@ -240,7 +339,7 @@ export function tabletJobs(state: Pick<State, 'loading_job'>, nowIso: string) {
 }
 
 /** Loader days that ended without a time out, before today. */
-export function missingTimeOuts(state: Pick<State, 'time_log' | 'worker' | 'worker_rate'>, nowIso: string, lookBackDays = 14): { workerId: string; date: string }[] {
+export function missingTimeOuts(state: PayState & Pick<State, 'worker'>, nowIso: string, lookBackDays = 14): { workerId: string; date: string }[] {
   const today = manilaDate(nowIso);
   const from = addDays(today, -lookBackDays);
   const out: { workerId: string; date: string }[] = [];

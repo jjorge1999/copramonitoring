@@ -1,6 +1,8 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { acceptedRateAt, manilaDate, openRate, payWeekOf, setting, workDays, workerPay, workerRemoveBlock, type Worker, type WorkerRate } from '@copra/core';
+import { LOADER_PAY_TYPES, acceptedRateAt, manilaDate, openRate, payWeekOf, setting, workDays, workerPay, workerRemoveBlock, type LoaderPayType, type PayType, type Worker, type WorkerRate } from '@copra/core';
+import type { Key } from '../core/dict';
+import { acceptKey, acceptRate, rateQuestionKey, rateText } from '../core/pay-text';
 import { BooksService } from '../core/books.service';
 import { date, kg, perKg, pesos } from '../core/format';
 import { nameOf } from '../core/names';
@@ -94,11 +96,19 @@ type Mode = 'list' | 'add' | 'accept' | 'rate' | 'remove';
               <input class="search" [value]="name()" (input)="name.set($any($event.target).value)" />
             </label>
             <button type="button" class="btn primary big" [disabled]="!name().trim()" (click)="nameDone.set(true)">{{ 'common.next' | t }}</button>
+          } @else if (kind() === 'loader' && !schemeDone()) {
+            <p class="q-text">{{ 'workers.how_paid' | t: { name: schemeName() } }}</p>
+            @for (pt of schemes; track pt) {
+              <button type="button" class="pick stacked" [class.on]="payType() === pt" (click)="pickScheme(pt)">
+                <span>{{ schemeKey(pt) | t }}</span>
+                <small>{{ schemeHintKey(pt) | t }}</small>
+              </button>
+            }
           } @else if (!rateDone()) {
-            <app-number [label]="(kind() === 'hauler' ? 'workers.rate_kg' : 'workers.rate_day') | t" unit="₱" [(value)]="rate" (enter)="rate() && rateDone.set(true)" />
+            <app-number [label]="rateQuestionKey(currentPayType()) | t" unit="₱" [(value)]="rate" (enter)="rate() && rateDone.set(true)" />
             <button type="button" class="btn primary big" [disabled]="!rate()" (click)="rateDone.set(true)">{{ 'common.next' | t }}</button>
           } @else {
-            <app-readback [sentence]="addSentence()" [warnings]="rateNeedsOwner() ? [('workers.needs_owner' | t)] : []" [error]="error()" (yes)="saveAdd()" (no)="mode.set('list')" />
+            <app-readback [sentence]="addSentence()" [warnings]="rateNeedsOwner() ? [ownerWarning()] : []" [error]="error()" (yes)="saveAdd()" (no)="mode.set('list')" />
           }
         }
 
@@ -114,11 +124,19 @@ type Mode = 'list' | 'add' | 'accept' | 'rate' | 'remove';
         }
 
         @case ('rate') {
-          @if (!rateDone()) {
-            <app-number [label]="(worker()?.kind === 'hauler' ? 'workers.rate_kg' : 'workers.rate_day') | t" unit="₱" [(value)]="rate" (enter)="rate() && rateDone.set(true)" />
+          @if (worker()?.kind === 'loader' && !schemeDone()) {
+            <p class="q-text">{{ 'workers.how_paid' | t: { name: schemeName() } }}</p>
+            @for (pt of schemes; track pt) {
+              <button type="button" class="pick stacked" [class.on]="payType() === pt" (click)="pickScheme(pt)">
+                <span>{{ schemeKey(pt) | t }}</span>
+                <small>{{ schemeHintKey(pt) | t }}</small>
+              </button>
+            }
+          } @else if (!rateDone()) {
+            <app-number [label]="rateQuestionKey(currentPayType()) | t" unit="₱" [(value)]="rate" (enter)="rate() && rateDone.set(true)" />
             <button type="button" class="btn primary big" [disabled]="!rate()" (click)="rateDone.set(true)">{{ 'common.next' | t }}</button>
           } @else {
-            <app-readback [sentence]="rateSentence()" [warnings]="rateNeedsOwner() ? [('workers.needs_owner' | t)] : []" [error]="error()" (yes)="saveRate()" (no)="mode.set('list')" />
+            <app-readback [sentence]="rateSentence()" [warnings]="rateNeedsOwner() ? [ownerWarning()] : []" [error]="error()" (yes)="saveRate()" (no)="mode.set('list')" />
           }
         }
       }
@@ -141,6 +159,11 @@ export class WorkersPage {
   readonly nameDone = signal(false);
   readonly rate = signal<number | null>(null);
   readonly rateDone = signal(false);
+  /** How a loader is paid: per day (the usual), per day with half days, per truck or per kilo loaded. */
+  readonly payType = signal<LoaderPayType>('daily');
+  readonly schemeDone = signal(false);
+  readonly schemes = LOADER_PAY_TYPES;
+  readonly rateQuestionKey = rateQuestionKey;
   readonly signature = signal<string | null>(null);
   readonly error = signal('');
   readonly busy = signal(false);
@@ -202,8 +225,38 @@ export class WorkersPage {
     this.busy.set(false);
   }
 
-  rateText(r: WorkerRate) {
-    return r.payType === 'per_kg' ? perKg(r.rateCents) : `${pesos(r.rateCents)}/${this.i18n.t('workers.day')}`;
+  rateText(r: { payType: PayType; rateCents: number }) {
+    return rateText(this.i18n, r);
+  }
+
+  schemeKey(pt: LoaderPayType): Key {
+    return `workers.s_${pt}` as Key;
+  }
+
+  schemeHintKey(pt: LoaderPayType): Key {
+    return `workers.s_${pt}_hint` as Key;
+  }
+
+  readonly schemeName = computed(() => (this.mode() === 'add' ? this.name().trim() : (this.worker()?.name ?? '')));
+
+  /** The scheme being set: haulers are always per kilo hauled. */
+  readonly currentPayType = computed<PayType>(() => {
+    const kind = this.mode() === 'add' ? this.kind() : this.worker()?.kind;
+    return kind === 'hauler' ? 'per_kg' : this.payType();
+  });
+
+  pickScheme(pt: LoaderPayType) {
+    this.payType.set(pt);
+    // The owners' default only fits per day; other schemes start empty so a day rate isn't taken for a truck rate.
+    const kind = this.mode() === 'add' ? this.kind() : this.worker()?.kind;
+    const current = this.mode() === 'rate' && this.worker() ? acceptedRateAt(this.books.state(), this.worker()!.id) : null;
+    if (current?.payType === pt) this.rate.set(current.rateCents / 100);
+    else if (kind) this.rate.set(pt === 'daily' && this.defaultRate(kind) ? this.defaultRate(kind) / 100 : null);
+    this.schemeDone.set(true);
+  }
+
+  ownerWarning(): string {
+    return this.currentPayType() === 'daily' || this.currentPayType() === 'per_kg' ? this.i18n.t('workers.needs_owner') : this.i18n.t('workers.needs_owner_scheme', { name: this.schemeName() });
   }
 
   defaultRate(kind: 'hauler' | 'loader') {
@@ -213,7 +266,8 @@ export class WorkersPage {
   readonly rateCents = computed(() => Math.round((this.rate() ?? 0) * 100));
   readonly rateNeedsOwner = computed(() => {
     const kind = this.mode() === 'add' ? this.kind() : this.worker()?.kind;
-    return !this.session.isOwner() && !!kind && this.rateCents() !== this.defaultRate(kind);
+    const pt = this.currentPayType();
+    return !this.session.isOwner() && !!kind && ((pt !== 'daily' && pt !== 'per_kg') || this.rateCents() !== this.defaultRate(kind));
   });
 
   private resetForm() {
@@ -223,6 +277,8 @@ export class WorkersPage {
     this.nameDone.set(false);
     this.rate.set(null);
     this.rateDone.set(false);
+    this.payType.set('daily');
+    this.schemeDone.set(false);
     this.signature.set(null);
   }
 
@@ -240,12 +296,12 @@ export class WorkersPage {
   readonly addSentence = computed(() => {
     const kind = this.kind();
     if (!kind) return '';
-    const rate = kind === 'hauler' ? perKg(this.rateCents()) : `${pesos(this.rateCents())}/${this.i18n.t('workers.day')}`;
+    const rate = this.rateText({ payType: this.currentPayType(), rateCents: this.rateCents() });
     return this.i18n.t('workers.add_readback', { name: this.name().trim(), kind: this.i18n.t(kind === 'hauler' ? 'workers.hauler' : 'workers.loader'), rate });
   });
 
   async saveAdd() {
-    const r = await this.books.submit('add_worker', { name: this.name().trim(), kind: this.kind(), rateCents: this.rateCents() });
+    const r = await this.books.submit('add_worker', { name: this.name().trim(), kind: this.kind(), rateCents: this.rateCents(), ...(this.kind() === 'loader' ? { payType: this.payType() } : {}) });
     if (!r.ok) return this.error.set(this.i18n.t(errorKey(r.error)));
     this.mode.set('list');
   }
@@ -261,7 +317,7 @@ export class WorkersPage {
     const r = this.offered();
     const w = this.worker();
     if (!r || !w) return '';
-    return this.i18n.t(r.payType === 'per_kg' ? 'workers.accept_kg' : 'workers.accept_day', { name: w.name, rate: this.rateText(r) });
+    return this.i18n.t(acceptKey(r.payType), { name: w.name, rate: acceptRate(r) });
   });
 
   async saveAccept() {
@@ -275,18 +331,20 @@ export class WorkersPage {
     this.worker.set(w);
     const current = acceptedRateAt(this.books.state(), w.id);
     this.rate.set(current ? current.rateCents / 100 : this.defaultRate(w.kind) / 100 || null);
+    if (current && current.payType !== 'per_kg') this.payType.set(current.payType);
     this.mode.set('rate');
   }
 
   readonly rateSentence = computed(() => {
     const w = this.worker();
     if (!w) return '';
-    const rate = w.kind === 'hauler' ? perKg(this.rateCents()) : `${pesos(this.rateCents())}/${this.i18n.t('workers.day')}`;
+    const rate = this.rateText({ payType: this.currentPayType(), rateCents: this.rateCents() });
     return this.i18n.t('workers.rate_readback', { name: w.name, rate });
   });
 
   async saveRate() {
-    const r = await this.books.submit('set_worker_rate', { workerId: this.worker()!.id, rateCents: this.rateCents() });
+    const w = this.worker()!;
+    const r = await this.books.submit('set_worker_rate', { workerId: w.id, rateCents: this.rateCents(), ...(w.kind === 'loader' ? { payType: this.payType() } : {}) });
     if (!r.ok) return this.error.set(this.i18n.t(errorKey(r.error)));
     this.mode.set('list');
   }

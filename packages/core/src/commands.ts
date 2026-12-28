@@ -16,7 +16,10 @@ import { stockSummary } from './stock';
 import { isDateString, isIsoTime, manilaDate } from './time';
 import {
   CASH_OUT_CATEGORIES,
+  LOADER_PAY_TYPES,
   live,
+  type PayAdjustment,
+  type PayType,
   type Advance,
   type AdvanceRepayment,
   type DryingBatch,
@@ -82,6 +85,7 @@ export const COMMAND_TYPES = [
   'restore_farmer',
   'remove_worker',
   'restore_worker',
+  'pay_adjust',
 ] as const;
 export type CommandType = (typeof COMMAND_TYPES)[number];
 
@@ -231,12 +235,23 @@ function activeUser(state: State, userId: string) {
   return u ?? fail('not_found', 'user');
 }
 
-function newRate(state: State, cmd: CommandEnvelope, actor: Actor, workerId: string, kind: 'loader' | 'hauler', rateCents: number | null): Change[] {
-  const payType = kind === 'hauler' ? 'per_kg' : 'daily';
+/** A loader's pay scheme from a payload: per day unless another is chosen. Haulers are always per kilo hauled. */
+function loaderPayType(p: Record<string, unknown>, kind: 'loader' | 'hauler'): PayType {
+  if (kind === 'hauler') return 'per_kg';
+  return p['payType'] == null ? 'daily' : oneOf(p, 'payType', LOADER_PAY_TYPES);
+}
+
+/** The highest rate allowed for each scheme, to catch a slip of the finger. */
+const MAX_RATE: Record<PayType, number> = { daily: 1_000_000, half_day: 1_000_000, per_truck: 1_000_000, per_kg_loaded: MAX_PRICE, per_kg: MAX_PRICE };
+
+function newRate(state: State, cmd: CommandEnvelope, actor: Actor, workerId: string, kind: 'loader' | 'hauler', rateCents: number | null, payType: PayType = kind === 'hauler' ? 'per_kg' : 'daily'): Change[] {
   const def = setting(state, kind === 'hauler' ? 'default_haul_cents_per_kg' : 'default_daily_cents');
-  const rate = rateCents ?? def;
-  if (!rate || rate <= 0) fail('bad_input', 'rateCents');
-  const needsOwner = actor.role !== 'owner' && rate !== def;
+  // Without a rate given, a per-day loader or a hauler gets the owners' default; other schemes need a rate.
+  const rate = rateCents ?? (payType === 'daily' || payType === 'per_kg' ? def : 0);
+  if (!rate || rate <= 0 || rate > MAX_RATE[payType]) fail('bad_input', 'rateCents');
+  // The manager can offer the owners' default as it is; any other rate or scheme needs an owner first.
+  const isDefault = (payType === 'daily' || payType === 'per_kg') && rate === def;
+  const needsOwner = actor.role !== 'owner' && !isDefault;
   const changes: Change[] = [];
   const open = openRate(state, workerId);
   if (open) changes.push({ table: 'worker_rate', op: 'update', row: { id: open.id, status: 'declined' } });
@@ -316,10 +331,11 @@ const handlers: Record<CommandType, Handler> = {
     // On the site tablet, the manager or an owner adds a loader after entering their tablet PIN.
     const by = actor.role === 'site' ? staffAt(state, p, actor) : actor;
     if (actor.role === 'site' && kind !== 'loader') fail('not_allowed');
-    const rateCents = int(p, 'rateCents', 1, kind === 'hauler' ? MAX_PRICE : 1_000_000, false);
+    const payType = loaderPayType(p, kind);
+    const rateCents = int(p, 'rateCents', 1, MAX_RATE[payType], false);
     return [
       { table: 'worker', op: 'insert', row: { id: cmd.id, name: text(p, 'name', 80), kind, createdBy: by.userId, createdAt: cmd.at, removedAt: null, removedBy: null } },
-      ...newRate(state, cmd, by, cmd.id, kind, rateCents),
+      ...newRate(state, cmd, by, cmd.id, kind, rateCents, payType),
     ];
   },
 
@@ -331,14 +347,16 @@ const handlers: Record<CommandType, Handler> = {
 
   set_worker_rate(state, cmd, p, actor) {
     const worker = state.worker.find((w) => w.id === id(p, 'workerId')) ?? fail('not_found', 'worker');
-    const rateCents = int(p, 'rateCents', 1, worker.kind === 'hauler' ? MAX_PRICE : 1_000_000);
-    return newRate(state, cmd, actor, worker.id, worker.kind, rateCents);
+    const payType = loaderPayType(p, worker.kind);
+    const rateCents = int(p, 'rateCents', 1, MAX_RATE[payType]);
+    return newRate(state, cmd, actor, worker.id, worker.kind, rateCents, payType);
   },
 
   accept_rate(state, cmd, p, actor) {
     const rate = state.worker_rate.find((r) => r.id === id(p, 'rateId')) ?? fail('not_found', 'rate');
     if (rate.status !== 'offered') fail('wrong_state');
-    if (actor.role === 'site' && rate.payType !== 'daily') fail('not_allowed');
+    // Loaders accept their own rate on the tablet, whatever the scheme; haulers accept on a phone.
+    if (actor.role === 'site' && rate.payType === 'per_kg') fail('not_allowed');
     return [{ table: 'worker_rate', op: 'update', row: { id: rate.id, status: 'accepted', acceptedAt: cmd.at, acceptanceSignature: signature(p, 'signature') } }];
   },
 
@@ -660,6 +678,11 @@ const handlers: Record<CommandType, Handler> = {
         row: { id: adv.id, status: approve ? 'approved' : 'declined', decidedBy: actor.userId, decidedAt: cmd.at, decisionNote: note, ...terms },
       });
     }
+    if (req.type === 'pay_adjust' && req.refId) {
+      const adj = state.pay_adjustment.find((a) => a.id === req.refId) ?? fail('not_found', 'pay_adjustment');
+      if (adj.status !== 'pending' || adj.voidedAt) fail('wrong_state');
+      changes.push({ table: 'pay_adjustment', op: 'update', row: { id: adj.id, status: approve ? 'approved' : 'declined', decidedBy: actor.userId, decidedAt: cmd.at } });
+    }
     if (req.type === 'worker_rate' && req.refId) {
       const rate = state.worker_rate.find((r) => r.id === req.refId) ?? fail('not_found', 'rate');
       if (rate.status !== 'pending') fail('wrong_state');
@@ -883,6 +906,58 @@ const handlers: Record<CommandType, Handler> = {
     const block = workerRemoveBlock(state, worker.id, serverNow ?? cmd.at);
     if (block) fail(block);
     return [{ table: 'worker', op: 'update', row: { id: worker.id, removedAt: cmd.at, removedBy: actor.userId } }];
+  },
+
+  /**
+   * Extra pay for a loader on one day, with the reason. An owner's counts at
+   * once; the manager's waits for an owner. The amount is what the person
+   * typed; the app suggests rate × actual ÷ estimate − rate when both are known.
+   */
+  pay_adjust(state, cmd, p, actor) {
+    if (actor.role !== 'owner' && actor.role !== 'manager') fail('not_allowed');
+    const worker = state.worker.find((w) => w.id === id(p, 'workerId') && w.kind === 'loader') ?? fail('not_found', 'worker');
+    const date = typeof p['date'] === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p['date']) ? p['date'] : fail('bad_input', 'date');
+    if (date > manilaDate(cmd.at)) fail('bad_input', 'date');
+    const amountCents = int(p, 'amountCents', 1, 1_000_000)!;
+    const reason = text(p, 'reason', 200)!;
+    if (reason.length < 3) fail('bad_input', 'reason');
+    const estimateKg = int(p, 'estimateKg', 1, MAX_KG, false);
+    const actualKg = int(p, 'actualKg', 1, MAX_KG, false);
+    const owner = actor.role === 'owner';
+    const row: PayAdjustment = {
+      id: cmd.id,
+      workerId: worker.id,
+      date,
+      amountCents,
+      reason,
+      estimateKg,
+      actualKg,
+      status: owner ? 'approved' : 'pending',
+      createdBy: actor.userId,
+      createdAt: cmd.at,
+      decidedBy: owner ? actor.userId : null,
+      decidedAt: owner ? cmd.at : null,
+      voidedAt: null,
+      voidedBy: null,
+      voidReason: null,
+    };
+    const changes: Change[] = [{ table: 'pay_adjustment', op: 'insert', row: { ...row } }];
+    if (!owner) {
+      const req: ApprovalRequest = {
+        id: cmd.id + ':q',
+        type: 'pay_adjust',
+        refId: row.id,
+        centsPerKg: null,
+        note: null,
+        status: 'pending',
+        requestedBy: actor.userId,
+        requestedAt: cmd.at,
+        decidedBy: null,
+        decidedAt: null,
+      };
+      changes.push({ table: 'request', op: 'insert', row: { ...req } });
+    }
+    return changes;
   },
 
   restore_worker(state, cmd, p, actor) {

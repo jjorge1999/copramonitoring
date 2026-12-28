@@ -124,7 +124,7 @@ export function weeklySummary(state: State, weekStart: string, nowIso: string): 
     if (w.kind !== 'loader') continue;
     for (const d of workDays(state, w.id, weekStart, weekEnd)) {
       loaderDays++;
-      loaderPayEarnedCents += d.rateCents;
+      loaderPayEarnedCents += d.payCents;
     }
   }
 

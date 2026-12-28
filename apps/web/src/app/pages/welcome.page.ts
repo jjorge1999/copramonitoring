@@ -27,7 +27,7 @@ import { PinPad } from './lock.page';
           <h1>{{ 'welcome.title' | t }}</h1>
           <label class="q">
             <span class="q-text">{{ 'welcome.code' | t }}</span>
-            <input class="num" type="text" inputmode="numeric" maxlength="9" autocomplete="one-time-code" [value]="code()" (input)="code.set($any($event.target).value)" />
+            <input class="num" type="text" inputmode="numeric" maxlength="9" autocomplete="one-time-code" [value]="code()" (input)="code.set($any($event.target).value)" (keydown.enter)="!busy() && code().replace(' ', '').length === 8 && enroll()" />
           </label>
           @if (error()) {
             <p class="error">{{ error() }}</p>

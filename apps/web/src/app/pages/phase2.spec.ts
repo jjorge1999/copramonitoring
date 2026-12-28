@@ -225,7 +225,7 @@ describe('Site tablet', () => {
     await typePin(fixture, el, '7391');
     await until(fixture, () => !!el.textContent?.includes('Type the same PIN again'));
     await typePin(fixture, el, '7391');
-    await until(fixture, () => !!el.textContent?.includes('I, Carlo Reyes, accept to be paid ₱500.00/day'));
+    await until(fixture, () => !!el.textContent?.includes('I, Carlo Reyes, accept to be paid ₱500.00 for each day'));
     expect(submitted.map((s) => s.type)).toEqual(['add_worker', 'set_pin']);
     const carlo = state().worker.find((w) => w.name === 'Carlo Reyes')!;
     expect(carlo.createdBy).toBe(MANAGER.userId);

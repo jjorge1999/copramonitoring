@@ -62,11 +62,21 @@ export interface Worker {
  * (finger signature on the screen). A new rate replaces the old one from its
  * accepted time; the old row is kept.
  */
+/** How a worker is paid. Loaders: the first four; haulers: per_kg. */
+export type PayType = 'daily' | 'half_day' | 'per_truck' | 'per_kg_loaded' | 'per_kg';
+export const LOADER_PAY_TYPES = ['daily', 'half_day', 'per_truck', 'per_kg_loaded'] as const;
+export type LoaderPayType = (typeof LOADER_PAY_TYPES)[number];
+
 export interface WorkerRate {
   id: string;
   workerId: string;
-  payType: 'daily' | 'per_kg';
-  /** Centavos per day, or centavos per kilo (₱0.20/kg = 20). */
+  payType: PayType;
+  /**
+   * daily: centavos per day worked. half_day: centavos per full day; a day of
+   * 5 hours or less on site pays half. per_truck: centavos per truck or job
+   * the loader marked done. per_kg_loaded: centavos per kilo of the trucks
+   * they loaded, shared with the crew. per_kg (haulers): centavos per kilo hauled.
+   */
   rateCents: number;
   /** 'pending': waiting for an owner (manager asked for a non-default rate); 'offered': waiting for the worker; 'accepted'. */
   status: 'pending' | 'offered' | 'accepted' | 'declined';
@@ -267,7 +277,7 @@ export interface AdvanceRepayment extends Voidable {
 /** A manager's ask that waits for an owner: a new buying price, an advance, or a worker's rate. */
 export interface ApprovalRequest {
   id: string;
-  type: 'buy_price' | 'advance' | 'worker_rate';
+  type: 'buy_price' | 'advance' | 'worker_rate' | 'pay_adjust';
   refId: string | null;
   centsPerKg: number | null;
   note: string | null;
@@ -426,6 +436,28 @@ export interface StockCount extends Voidable {
   syncedAt: string | null;
 }
 
+/**
+ * Extra pay for one loader on one day, with the reason: for example the truck
+ * was estimated at 8 t and turned out 10 t. The manager's need an owner's
+ * approval; an owner's count straight away. Only approved extra is paid.
+ */
+export interface PayAdjustment extends Voidable {
+  id: string;
+  workerId: string;
+  /** The work day, YYYY-MM-DD (Manila). */
+  date: string;
+  amountCents: number;
+  reason: string;
+  /** Optional: what the load was estimated at and what it really was, in kilos. */
+  estimateKg: number | null;
+  actualKg: number | null;
+  status: 'pending' | 'approved' | 'declined';
+  createdBy: string;
+  createdAt: string;
+  decidedBy: string | null;
+  decidedAt: string | null;
+}
+
 export interface State {
   app_user: AppUser[];
   farmer: Farmer[];
@@ -448,6 +480,7 @@ export interface State {
   pin: Pin[];
   drying: DryingBatch[];
   stock_count: StockCount[];
+  pay_adjustment: PayAdjustment[];
 }
 
 export type TableName = keyof State;
@@ -476,6 +509,7 @@ export function emptyState(): State {
     pin: [],
     drying: [],
     stock_count: [],
+    pay_adjustment: [],
   };
 }
 
