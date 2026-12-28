@@ -1,4 +1,5 @@
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { UpdatesService } from '../core/updates.service';
 import {
   NEXT_TAPS,
   acceptedRateAt,
@@ -308,11 +309,16 @@ export class TabletPage {
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private autoTimer: ReturnType<typeof setTimeout> | null = null;
 
+  private updates = inject(UpdatesService);
+
   constructor() {
     const clock = setInterval(() => this.now.set(new Date().toISOString()), 15_000);
+    // A new version of the app is put in only while the tablet waits on its start screen.
+    this.updates.setIdleCheck(() => this.mode() === 'home');
     inject(DestroyRef).onDestroy(() => {
       clearInterval(clock);
       this.clearTimers();
+      this.updates.setIdleCheck(null);
     });
   }
 
@@ -426,6 +432,7 @@ export class TabletPage {
     this.adding.set(false);
     this.now.set(new Date().toISOString());
     this.mode.set('home');
+    this.updates.idleNow();
   }
 
   private closeAfter(ms: number) {

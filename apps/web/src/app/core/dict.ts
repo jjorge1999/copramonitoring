@@ -514,6 +514,8 @@ export const DICT = {
   ],
   'setup.sign_out': ['Sign out', 'Mag-sign out', 'Mag-sign out'],
   'setup.signed_in_until': ['Signed in on this device until {date}.', 'Naka-sign in sa device na ito hanggang {date}.', 'Naka-sign in niining device hangtod {date}.'],
+  'setup.added_on': ['added {date}', 'idinagdag {date}', 'gidugang {date}'],
+  'setup.last_used': ['last used {date}', 'huling gamit {date}', 'katapusang gamit {date}'],
   'setup.edit': ['Edit', 'Baguhin', 'Usbon'],
   'setup.remove': ['Remove', 'Tanggalin', 'Tangtangon'],
   'setup.cancel': ['Cancel', 'Huwag na', 'Ayaw na'],
