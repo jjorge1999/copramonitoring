@@ -19,10 +19,17 @@ interface AdminDevice {
   revoked_at: string | null;
 }
 
+const SESSION_KEY = 'copra-admin-session';
+interface AdminSession {
+  token: string;
+  expiresAt: string;
+}
+
 /**
  * Jomz's setup screen (/setup): add people, edit or remove them, make a
- * one-time setup code for a phone, and remove a lost phone. Needs the admin
- * key; the key is kept only for this browser session, never saved.
+ * one-time setup code for a phone, and remove a lost phone. The admin key is
+ * typed once and traded for a 30-day session token, which this device keeps
+ * (never the key itself) until it runs out or Jomz taps Sign out.
  *
  * Removing someone who has entries keeps them in the books (their name stays
  * on past records) but takes them off every list and shuts out their phones.
@@ -38,9 +45,9 @@ interface AdminDevice {
       @if (!loaded()) {
         <label class="q">
           <span class="q-text">{{ 'setup.key' | t }}</span>
-          <input class="search" type="password" autocomplete="off" [value]="key()" (input)="key.set($any($event.target).value)" (keydown.enter)="load()" />
+          <input class="search" type="password" autocomplete="off" [value]="key()" (input)="key.set($any($event.target).value)" (keydown.enter)="signIn()" />
         </label>
-        <button type="button" class="btn primary big" [disabled]="!key()" (click)="load()">{{ 'common.next' | t }}</button>
+        <button type="button" class="btn primary big" [disabled]="!key() || busy()" (click)="signIn()">{{ 'common.next' | t }}</button>
       } @else if (editing(); as u) {
         <h2>{{ 'setup.edit_title' | t: { name: u.name } }}</h2>
         <label class="q">
@@ -121,6 +128,11 @@ interface AdminDevice {
         </div>
         <button type="button" class="btn big" (click)="name.set(name().trim() || 'Site tablet'); add('site')">{{ 'setup.add_tablet' | t }}</button>
 
+        <div class="row-main signed-in">
+          <small>{{ 'setup.signed_in_until' | t: { date: sessionUntil() } }}</small>
+          <button type="button" class="btn small" (click)="signOut()">{{ 'setup.sign_out' | t }}</button>
+        </div>
+
         @if (removed().length) {
           <h2>{{ 'setup.removed_people' | t }}</h2>
           <ul class="rows">
@@ -152,6 +164,19 @@ export class SetupPage {
   readonly error = signal('');
   readonly notice = signal('');
   readonly busy = signal(false);
+  readonly session = signal<AdminSession | null>(null);
+  readonly sessionUntil = computed(() => {
+    const s = this.session();
+    return s ? new Date(s.expiresAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
+  });
+
+  constructor() {
+    const saved = readSession();
+    if (saved) {
+      this.session.set(saved);
+      void this.load();
+    }
+  }
 
   readonly editing = signal<AdminUser | null>(null);
   readonly editName = signal('');
@@ -181,17 +206,73 @@ export class SetupPage {
   private async call(method: string, path: string, body?: unknown) {
     const res = await fetch(`${environment.apiBase}${path}`, {
       method,
-      headers: { 'content-type': 'application/json', 'x-admin-key': this.key() },
+      headers: { 'content-type': 'application/json', ...this.authHeader() },
       body: body ? JSON.stringify(body) : undefined,
     });
     const data = await res.json().catch(() => ({}));
+    if (res.status === 401 && this.session()) {
+      // The session ran out, was signed out elsewhere, or the admin key changed: ask for the key again.
+      this.forgetSession();
+      this.loaded.set(false);
+    }
     if (!res.ok) throw new Error(data.error ?? `error ${res.status}`);
     return data;
   }
 
+  private authHeader(): Record<string, string> {
+    const s = this.session();
+    return s ? { 'x-admin-session': s.token } : { 'x-admin-key': this.key() };
+  }
+
+  private forgetSession() {
+    this.session.set(null);
+    try {
+      localStorage.removeItem(SESSION_KEY);
+    } catch {
+      /* private mode: nothing was kept */
+    }
+  }
+
+  /** Trade the admin key for a 30-day session on this device. The key itself is not kept. */
+  async signIn() {
+    if (!this.key() || this.busy()) return;
+    this.busy.set(true);
+    try {
+      const data = (await this.call('POST', '/api/admin/session')) as AdminSession;
+      this.session.set({ token: data.token, expiresAt: data.expiresAt });
+      try {
+        localStorage.setItem(SESSION_KEY, JSON.stringify(this.session()));
+      } catch {
+        /* private mode: signed in for this visit only */
+      }
+      this.key.set('');
+      await this.load();
+    } catch (e) {
+      this.fail(e);
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  async signOut() {
+    try {
+      await this.call('POST', '/api/admin/session/end');
+    } catch {
+      /* offline: the token is still forgotten here */
+    }
+    this.forgetSession();
+    this.loaded.set(false);
+    this.users.set([]);
+    this.devices.set([]);
+    this.codes.set({});
+    this.notice.set('');
+    this.error.set('');
+  }
+
   private fail(e: unknown) {
     const code = String((e as Error).message);
-    this.error.set(code === 'last_owner' ? this.i18n.t('setup.last_owner') : code);
+    if (code === 'session_ended') this.error.set('');
+    else this.error.set(code === 'last_owner' ? this.i18n.t('setup.last_owner') : code);
   }
 
   devicesOf(userId: string) {
@@ -307,4 +388,15 @@ export class SetupPage {
       this.fail(e);
     }
   }
+}
+
+function readSession(): AdminSession | null {
+  try {
+    const s = JSON.parse(localStorage.getItem(SESSION_KEY) ?? 'null') as AdminSession | null;
+    if (s && typeof s.token === 'string' && typeof s.expiresAt === 'string' && Date.parse(s.expiresAt) > Date.now()) return s;
+    localStorage.removeItem(SESSION_KEY);
+  } catch {
+    /* nothing usable kept */
+  }
+  return null;
 }

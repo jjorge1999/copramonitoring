@@ -62,7 +62,7 @@ function mount<T>(component: new (...a: any[]) => T, start: State, actor: Actor)
       return { ok: true, id };
     },
   };
-  const fakeSession = { me: signal({ id: actor.userId, name: 'x', role: actor.role, deviceCode: actor.deviceCode }), isOwner: signal(actor.role === 'owner'), isSite: signal(false), fingerprintSupported: () => false, hasFingerprint: () => false };
+  const fakeSession = { me: signal({ id: actor.userId, name: 'x', role: actor.role, deviceCode: actor.deviceCode }), isOwner: signal(actor.role === 'owner'), isSite: signal(false), fingerprintSupported: () => false, hasFingerprint: () => false, lockAfter: signal('day'), setLockAfter: async () => {} };
   TestBed.configureTestingModule({
     imports: [component as any],
     providers: [provideRouter([]), { provide: BooksService, useValue: fakeBooks }, { provide: SessionService, useValue: fakeSession }],

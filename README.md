@@ -55,6 +55,12 @@ Not yet (per the plan): lots per bodega (waiting on how many bodegas there are),
 - **Edit a person** (`/setup`, admin key): change the name, or move someone between owner and manager. The site tablet keeps its role. The app never lets the last owner be moved or removed.
 - **Remove a person** (`/setup`): a read-back first shows their role, working phones and how many past entries name them. Someone with entries is kept for the books (their name stays on past records, so totals and the audit log stay right) but taken off every list; they cannot sign in, their phones stop working and their unused setup codes stop working. Someone with no entries at all is deleted for good, with their phones and setup codes. **Bring back** under *Removed people* undoes a removal (they need a new setup code). Loaders and haulers are workers, not users; their rates still change only through the worker's own acceptance.
 
+## Staying signed in
+
+- **Phones (owners and manager)**: after the PIN or fingerprint, the app stays open across app opens until it has not been used for 12 hours, and asks again at least every 7 days. Each phone can pick in Settings: after 12 hours (the default), after 3 minutes away, or every time the app opens. **Lock the app** in More, or Jomz removing the phone on `/setup`, asks for the PIN again at once.
+- **Setup screen**: the admin key is typed once and traded for a 30-day session on that device. Only a session token is kept (the server stores just its SHA-256), never the key. **Sign out** ends it; changing `ADMIN_KEY` signs every device out.
+- **Site tablet**: unchanged. Each loader still types their own PIN.
+
 ## Layout
 
 ```

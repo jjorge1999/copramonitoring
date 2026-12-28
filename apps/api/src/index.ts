@@ -4,7 +4,8 @@
  *   POST /api/enroll                 one-time setup code → device token
  *   GET  /api/state                  the whole book for the app (device token)
  *   POST /api/commands               entries from the app's outbox (device token)
- *   /api/admin/...                   Jomz's setup screen (X-Admin-Key): people, phones,
+ *   /api/admin/session               admin key → 30-day setup-screen session (X-Admin-Session)
+ *   /api/admin/...                   Jomz's setup screen (X-Admin-Key or X-Admin-Session): people, phones,
  *                                    edit a person, remove a person (kept for past records
  *                                    when they have any), bring a removed person back
  */
@@ -52,7 +53,7 @@ function cors(env: Env, req: Request): Record<string, string> {
   if (!origin || !allowed.includes(origin)) return {};
   return {
     'access-control-allow-origin': origin,
-    'access-control-allow-headers': 'authorization, content-type, x-admin-key',
+    'access-control-allow-headers': 'authorization, content-type, x-admin-key, x-admin-session',
     'access-control-allow-methods': 'GET, POST, OPTIONS',
     'access-control-max-age': '86400',
     vary: 'origin',
@@ -87,12 +88,32 @@ async function device(env: Env, req: Request): Promise<DeviceRow> {
   return row;
 }
 
-function admin(env: Env, req: Request) {
+const ADMIN_SESSION_DAYS = 30;
+
+function adminKeyOk(env: Env, req: Request): boolean {
   // Trim both sides: a key pasted from a terminal or note often carries a space or line break.
   const key = (req.headers.get('x-admin-key') ?? '').trim();
   const expected = (env.ADMIN_KEY ?? '').trim();
   if (expected.length < 16) throw new HttpError(401, 'admin_key_not_set');
-  if (!sameText(key, expected)) throw new HttpError(401, 'not_admin');
+  return key.length > 0 && sameText(key, expected);
+}
+
+/** The admin key itself, or a live setup-screen session made with the current key. */
+async function admin(env: Env, req: Request): Promise<void> {
+  if (adminKeyOk(env, req)) return;
+  const m = /^([A-Za-z0-9_-]{20,100})$/.exec((req.headers.get('x-admin-session') ?? '').trim());
+  if (m) {
+    const now = new Date().toISOString();
+    const row = await env.DB.prepare('SELECT key_hash, expires_at, revoked_at FROM admin_session WHERE token_hash = ?')
+      .bind(await sha256Hex(m[1]!))
+      .first<{ key_hash: string; expires_at: string; revoked_at: string | null }>();
+    if (row && !row.revoked_at && row.expires_at > now && row.key_hash === (await sha256Hex((env.ADMIN_KEY ?? '').trim()))) {
+      await env.DB.prepare('UPDATE admin_session SET last_used_at = ? WHERE token_hash = ?').bind(now, await sha256Hex(m[1]!)).run();
+      return;
+    }
+    throw new HttpError(401, 'session_ended');
+  }
+  throw new HttpError(401, 'not_admin');
 }
 
 // ---- device routes -------------------------------------------------------
@@ -332,8 +353,23 @@ async function removeUser(env: Env, id: string, now: string): Promise<{ removed:
 // ---- admin routes (Jomz) -------------------------------------------------
 
 async function adminRoute(env: Env, req: Request, path: string): Promise<Response> {
-  admin(env, req);
   const now = new Date().toISOString();
+  // Sign in once with the key; the device keeps a 30-day session token, never the key.
+  if (req.method === 'POST' && path === '/api/admin/session') {
+    if (!adminKeyOk(env, req)) throw new HttpError(401, 'not_admin');
+    const token = randomToken();
+    const expiresAt = new Date(Date.now() + ADMIN_SESSION_DAYS * 86400_000).toISOString();
+    await env.DB.prepare('INSERT INTO admin_session (token_hash, key_hash, created_at, expires_at) VALUES (?, ?, ?, ?)')
+      .bind(await sha256Hex(token), await sha256Hex((env.ADMIN_KEY ?? '').trim()), now, expiresAt)
+      .run();
+    return json({ token, expiresAt });
+  }
+  if (req.method === 'POST' && path === '/api/admin/session/end') {
+    const t = (req.headers.get('x-admin-session') ?? '').trim();
+    if (t) await env.DB.prepare('UPDATE admin_session SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL').bind(now, await sha256Hex(t)).run();
+    return json({ ok: true });
+  }
+  await admin(env, req);
   if (req.method === 'GET' && path === '/api/admin/users') {
     const users = await env.DB.prepare('SELECT id, name, role, disabled_at, created_at FROM app_user ORDER BY created_at').all();
     const devices = await env.DB.prepare('SELECT id, user_id, code, name, created_at, last_seen_at, revoked_at FROM device ORDER BY created_at').all();

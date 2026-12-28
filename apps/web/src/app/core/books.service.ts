@@ -135,6 +135,7 @@ export class BooksService {
       this.online.set(true);
     } catch (e) {
       if (e instanceof TypeError) this.online.set(false); // no connection
+      else if ((e as Error).message === 'device_not_allowed') this.session.deviceRemoved();
       else console.warn(e);
     } finally {
       this.syncing.set(false);

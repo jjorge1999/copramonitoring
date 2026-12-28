@@ -30,8 +30,33 @@ interface LockState {
 
 const MAX_TRIES = 5;
 const LOCKOUT_MS = 5 * 60_000;
-/** Ask for the PIN or fingerprint again after this long away from the app. */
-const IDLE_MS = 3 * 60_000;
+
+/**
+ * When this phone asks for the PIN or fingerprint again. Picked per phone in
+ * Settings. 'day' is the default: the phone stays open across app opens
+ * until it has not been used for 12 hours, and asks at least once a week.
+ */
+export type LockAfter = 'open' | 'short' | 'day';
+export const LOCK_AFTER: readonly LockAfter[] = ['day', 'short', 'open'];
+export const DEFAULT_LOCK_AFTER: LockAfter = 'day';
+const IDLE_MS: Record<LockAfter, number> = { open: 0, short: 3 * 60_000, day: 12 * 3600_000 };
+/** However the phone is used, it asks again after this long. */
+export const MAX_UNLOCKED_MS = 7 * 24 * 3600_000;
+/** How often "last used" is written to the phone's storage while the app is in use. */
+const SEEN_WRITE_MS = 30_000;
+
+/** When the PIN or fingerprint last opened the app, and when the app was last used. */
+export interface UnlockRecord {
+  at: number;
+  seen: number;
+}
+
+/** Whether a saved unlock still opens the app now, without asking for the PIN. */
+export function stillUnlocked(rec: UnlockRecord | null | undefined, now: number, lockAfter: LockAfter): boolean {
+  if (!rec || lockAfter === 'open') return false;
+  if (rec.at > now || rec.seen > now) return false; // clock moved back: ask again
+  return now - rec.seen <= IDLE_MS[lockAfter] && now - rec.at <= MAX_UNLOCKED_MS;
+}
 
 /**
  * Who is using this phone, and the screen lock.
@@ -48,23 +73,78 @@ export class SessionService {
   readonly hasPin = signal(false);
   readonly hasFingerprint = signal(false);
   readonly unlocked = signal(false);
+  readonly lockAfter = signal<LockAfter>(DEFAULT_LOCK_AFTER);
   readonly me = computed(() => this.device()?.me ?? null);
   readonly isOwner = computed(() => this.me()?.role === 'owner');
   readonly isSite = computed(() => this.me()?.role === 'site');
 
   private lock: LockSettings | null = null;
-  private hiddenAt = 0;
+  private record: UnlockRecord | null = null;
+  private seenWritten = 0;
 
   async init(): Promise<void> {
     this.device.set((await kv.get<Device>('device')) ?? null);
     this.lock = (await kv.get<LockSettings>('lock')) ?? null;
     this.hasPin.set(!!this.lock);
     this.hasFingerprint.set(!!this.lock?.credentialId);
+    const saved = await kv.get<LockAfter>('lockAfter');
+    this.lockAfter.set(saved && LOCK_AFTER.includes(saved) ? saved : DEFAULT_LOCK_AFTER);
+    // Stay open across app opens while the saved unlock is still good.
+    this.record = (await kv.get<UnlockRecord>('unlock')) ?? null;
+    if (this.lock && this.device() && stillUnlocked(this.record, Date.now(), this.lockAfter())) {
+      this.unlocked.set(true);
+      void this.markSeen(true);
+    } else if (this.record) {
+      await this.forgetUnlock();
+    }
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') this.hiddenAt = Date.now();
-      else if (this.hiddenAt && Date.now() - this.hiddenAt > IDLE_MS) this.unlocked.set(false);
+      if (document.visibilityState === 'hidden') void this.markSeen(true);
+      else this.recheck();
     });
+    for (const ev of ['pointerdown', 'keydown'] as const) document.addEventListener(ev, () => void this.markSeen(false), { passive: true });
     this.ready.set(true);
+  }
+
+  /** On coming back to the app: lock if it has been away too long. */
+  recheck(now = Date.now()): void {
+    if (this.unlocked() && !stillUnlocked(this.record, now, this.lockAfter())) this.lockNow();
+  }
+
+  /** Note that the app is in use, so the idle time starts again. */
+  private async markSeen(force: boolean): Promise<void> {
+    if (!this.unlocked() || !this.record) return;
+    const now = Date.now();
+    this.record = { ...this.record, seen: Math.max(this.record.seen, now) };
+    if (force || now - this.seenWritten > SEEN_WRITE_MS) {
+      this.seenWritten = now;
+      await kv.set('unlock', this.record);
+    }
+  }
+
+  private async rememberUnlock(): Promise<void> {
+    const now = Date.now();
+    this.record = { at: now, seen: now };
+    this.seenWritten = now;
+    this.unlocked.set(true);
+    if (this.lockAfter() !== 'open') await kv.set('unlock', this.record);
+  }
+
+  private async forgetUnlock(): Promise<void> {
+    this.record = null;
+    await kv.del('unlock');
+  }
+
+  /** Change when this phone asks for the PIN again. */
+  async setLockAfter(v: LockAfter): Promise<void> {
+    this.lockAfter.set(v);
+    await kv.set('lockAfter', v);
+    if (v === 'open') await this.forgetUnlock();
+    else if (this.unlocked()) await this.rememberUnlock();
+  }
+
+  /** The server no longer accepts this phone (Jomz removed it): ask for the PIN again at once. */
+  deviceRemoved(): void {
+    this.lockNow();
   }
 
   token(): string | null {
@@ -105,7 +185,7 @@ export class SessionService {
     await kv.set('lock', this.lock);
     await kv.set('lockState', { wrongTries: 0, lockedUntil: 0 } satisfies LockState);
     this.hasPin.set(true);
-    this.unlocked.set(true);
+    await this.rememberUnlock();
   }
 
   /** Returns 'ok', 'wrong' (with tries left) or 'locked' (with ms to wait). */
@@ -114,7 +194,7 @@ export class SessionService {
     if (state.lockedUntil > Date.now()) return { result: 'locked', waitMs: state.lockedUntil - Date.now() };
     if (this.lock && (await pinHash(pin, this.lock.salt)) === this.lock.hash) {
       await kv.set('lockState', { wrongTries: 0, lockedUntil: 0 });
-      this.unlocked.set(true);
+      await this.rememberUnlock();
       return { result: 'ok' };
     }
     const wrongTries = state.wrongTries + 1;
@@ -169,7 +249,7 @@ export class SessionService {
           timeout: 60_000,
         },
       });
-      if (got) this.unlocked.set(true);
+      if (got) await this.rememberUnlock();
       return !!got;
     } catch {
       return false;
@@ -178,6 +258,7 @@ export class SessionService {
 
   lockNow(): void {
     this.unlocked.set(false);
+    void this.forgetUnlock();
   }
 
   /** The next ticket number for this phone, e.g. D2-000154. Numbers never repeat on a phone. */
