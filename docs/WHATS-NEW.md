@@ -5,6 +5,7 @@ The newest changes first, in plain words.
 ## December 28, evening
 - **Removing a worker.** When someone can't be removed yet, the app now says so plainly and why, instead of a Remove button that does nothing. A hauler or loader still owed pay shows how much, with a **Pay now** button; pay them, then remove.
 - **A clear Back button.** Every inner page now has a big **‹ Back** button at the top left. It takes you back one step.
+- **A clear Back button.** Every inner page now has a big **‹ Back** button at the top left. It takes you back one step. On a computer, use the menu on the left or the trail above the title instead.
 - **You are here.** Above each page's title there is now a short trail, like **Home › More › Farmers**. Tap any part of it to go straight back there.
 - **Setup is tidier.** Under each person, only the phones that are signed in show. Signed-out phones sit in a closed **Signed-out phones** line; tap it to see them.
 - **Tablet PIN.** The tablet has its own PIN, separate from your phone PIN. Set it on your phone: More, then Settings, then **Set my PIN for the site tablet**. The tablet now picks it up right away.

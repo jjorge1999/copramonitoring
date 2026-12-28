@@ -380,9 +380,9 @@ a {
 .top h1 {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* The whole title, on two lines if it must: older eyes shouldn't guess at "Haulers and loa…". */
+  overflow-wrap: anywhere;
+  line-height: 1.2;
 }
 .top-back {
   flex: none;
@@ -404,6 +404,14 @@ a {
   gap: 0.25em;
   white-space: nowrap;
   cursor: pointer;
+}
+/* On a computer the side menu and the trail above the title get you anywhere,
+   and the browser has its own Back, so the page-level Back pill goes. The Back
+   inside a form (one question back) stays. */
+@media (min-width: 1000px) {
+  .with-rail a.top-back {
+    display: none;
+  }
 }
 .top-back-arrow {
   font-size: 1.7rem;
