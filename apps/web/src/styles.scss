@@ -660,6 +660,11 @@ a.btn:not(.primary):not(.small)::after {
   flex-direction: column;
   gap: var(--s3);
 }
+/* Inside a card the gap sets the spacing, so lines sit evenly apart. */
+.card > p,
+.terms > p {
+  margin: 0;
+}
 .sentence {
   font-size: var(--t-lg);
   font-weight: 700;
