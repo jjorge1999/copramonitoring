@@ -13,7 +13,7 @@
 # stdout and nowhere else. Never paste them into GitHub, a commit or a log.
 #
 # Usage, from inside any clone of the repo (main is fine):
-#   git fetch -q origin test-site && git show origin/test-site:.github/test-site/get-codes.sh > /tmp/get-codes.sh && bash /tmp/get-codes.sh
+#   git fetch -q origin +refs/heads/test-site:refs/remotes/origin/test-site && git show origin/test-site:.github/test-site/get-codes.sh > /tmp/get-codes.sh && bash /tmp/get-codes.sh
 set -euo pipefail
 REPO=jjorge1999/copramonitoring
 src=$(git rev-parse --show-toplevel)   # the clone you run it from
