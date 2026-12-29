@@ -4,6 +4,7 @@
 // key can read them. Re-running makes new codes for the same people.
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 
 const base = process.env.TEST_SITE_URL;
 const key = process.env.TEST_ADMIN_KEY;
@@ -62,5 +63,18 @@ for (const [name, role] of people) {
     lines.push(`${role} ${i}: ${code}`);
   }
 }
-const sealed = execFileSync('openssl', ['pkeyutl', '-encrypt', '-pubin', '-inkey', '.github/test-site/codes-pub.pem', '-pkeyopt', 'rsa_padding_mode:oaep', '-pkeyopt', 'rsa_oaep_md:sha256'], { input: lines.join('\n') });
-console.log('SEALED_CODES=' + sealed.toString('base64'));
+const seal = (pem) =>
+  execFileSync('openssl', ['pkeyutl', '-encrypt', '-pubin', '-inkey', pem, '-pkeyopt', 'rsa_padding_mode:oaep', '-pkeyopt', 'rsa_oaep_md:sha256'], { input: lines.join('\n') }).toString('base64');
+console.log('SEALED_CODES=' + seal('.github/test-site/codes-pub.pem'));
+
+// A scheduled check (or any session without the kept private key) makes a
+// throwaway key pair, commits only its public half as run-pub.pem, finds
+// the test-site run for that commit and reads this line back with the
+// private half, which never leaves that session.
+if (existsSync('.github/test-site/run-pub.pem')) {
+  try {
+    console.log('SEALED_CODES_RUN=' + seal('.github/test-site/run-pub.pem'));
+  } catch (e) {
+    console.log('SEALED_CODES_RUN failed: run-pub.pem is not a usable RSA public key');
+  }
+}
