@@ -12,10 +12,11 @@
 # Prints the 9 one-time codes (owner/manager/site x3, valid 24 hours) to
 # stdout and nowhere else. Never paste them into GitHub, a commit or a log.
 #
-# Usage: bash .github/test-site/get-codes.sh   (run from any clone of the repo)
+# Usage, from inside any clone of the repo (main is fine):
+#   git fetch -q origin test-site && git show origin/test-site:.github/test-site/get-codes.sh > /tmp/get-codes.sh && bash /tmp/get-codes.sh
 set -euo pipefail
 REPO=jjorge1999/copramonitoring
-src=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+src=$(git rev-parse --show-toplevel)   # the clone you run it from
 umask 077
 tmp=$(mktemp -d)
 cleanup() { rm -rf "$tmp"; git -C "$src" worktree remove --force "$tmp-wt" >/dev/null 2>&1 || true; }
