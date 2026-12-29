@@ -72,7 +72,7 @@ jobs:
           printf '%s' "$key" | npx wrangler pages secret put ADMIN_KEY --project-name "$PROJECT"
 
       - name: Add the phone-width frame and browser reset page (test copy only)
-        run: cp .github/test-site/frame.html .github/test-site/frame.js .github/test-site/reset.html .github/test-site/reset.js apps/web/dist/web/browser/
+        run: cp .github/test-site/frame.html .github/test-site/frame.js .github/test-site/reset.htm .github/test-site/reset.js apps/web/dist/web/browser/
 
       - name: Deploy the test copy
         working-directory: apps/pages

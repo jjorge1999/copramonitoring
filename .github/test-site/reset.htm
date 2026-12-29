@@ -1,5 +1,7 @@
 <!doctype html>
-<!-- Test copy only (never in the live app): forgets every sign-in this
+<!-- Test copy only (never in the live app). Named .htm, not .html: Pages
+     turns /x.html into /x, which the app's service worker would answer
+     with the app itself. This page forgets every sign-in this
      browser holds for the test copy (phone, tablet, PIN, saved books), so a
      check can start clean at /reset.html and then sign in with fresh codes.
      It changes nothing on the server. -->

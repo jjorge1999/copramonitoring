@@ -1,4 +1,4 @@
-// Test copy only (see reset.html): clears this site's storage in this browser.
+// Test copy only (see reset.htm): clears this site's storage in this browser.
 (async () => {
   const state = document.getElementById('state');
   try {
