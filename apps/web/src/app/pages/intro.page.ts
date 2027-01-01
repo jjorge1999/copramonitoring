@@ -34,7 +34,7 @@ import { InstallPanel } from '../ui/install';
           } @else {
             <a class="btn primary big" routerLink="/welcome">{{ 'intro.setup' | t }}</a>
           }
-          <a class="btn big" href="#install">{{ 'install.title' | t }}</a>
+          <a class="btn big" routerLink="/intro" fragment="install">{{ 'install.title' | t }}</a>
         </div>
       </section>
 
